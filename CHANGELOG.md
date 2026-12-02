@@ -14,6 +14,8 @@ adds. See `native/README.md`, "Cutting a release".
 
 ## [Unreleased]
 
+## [1.10.2] - 2026-12-02
+
 ### Changed
 
 - macOS release builds now use Apple's classic linker when needed, prefer Xcode 26 for the Liquid Glass icon and fall back to the standard icon on older runners, so releases complete reliably across the available macOS images.
@@ -561,7 +563,8 @@ The first release of Winnow rebuilt as a React and Tauri desktop app, with the w
 - Multi-select, a sender menu and a Gmail-style context menu.
 - A phone layout, a floating sidebar over a soft blur, and light, dark and OLED themes with several accents.
 
-[Unreleased]: https://github.com/hxmbl/winnow/compare/v1.10.1...HEAD
+[Unreleased]: https://github.com/hxmbl/winnow/compare/v1.10.2...HEAD
+[1.10.2]: https://github.com/hxmbl/winnow/compare/v1.10.1...v1.10.2
 [1.10.1]: https://github.com/hxmbl/winnow/compare/v1.10.0...v1.10.1
 [1.10.0]: https://github.com/hxmbl/winnow/compare/v1.9.1...v1.10.0
 [1.9.1]: https://github.com/hxmbl/winnow/compare/v1.9.0...v1.9.1
