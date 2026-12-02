@@ -172,6 +172,9 @@ jobs:
       # The tag, suffix and all, for the version the app reports (About, update checks):
       # the manifests hold only the bare version. See web/src/core/updates/buildVersion.ts.
       WINNOW_RELEASE_VERSION: ${{ needs.prepare.outputs.tag }}
+      # Xcode's new ld has a reproducible segfault while linking this release's
+      # LTO build. ld_classic is still shipped by Xcode and supports both slices.
+      RUSTFLAGS: ${{ matrix.os == 'macos-latest' && '-C link-arg=-Wl,-ld_classic' || '' }}
     permissions:
       contents: write
     strategy:
@@ -183,12 +186,11 @@ jobs:
           - name: Linux
             slug: linux
             os: ubuntu-22.04
-          # macos-13, not latest: macos-26-arm64 has Xcode 21.0.0 with linker segfaults.
-          # We use macos-13 (Xcode 14.x/15.x on Intel) which is stable, though it lacks
-          # Xcode 26+ for the Liquid Glass icon's Assets.car. The .icns fallback works.
+          # macos-latest is ARM and builds the universal artifact. Use Apple's classic
+          # linker below: the newer ld linker can segfault while linking this LTO build.
           - name: macOS
             slug: macos
-            os: macos-13
+            os: macos-latest
             rust-targets: aarch64-apple-darwin,x86_64-apple-darwin
             build-args: --target universal-apple-darwin
     defaults:
