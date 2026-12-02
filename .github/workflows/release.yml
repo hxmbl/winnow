@@ -183,12 +183,12 @@ jobs:
           - name: Linux
             slug: linux
             os: ubuntu-22.04
-          # macos-14, not latest: macos-26-arm64 has Xcode 21.0.0 with linker segfaults.
-          # We use macos-14 (Xcode 15.x) which is stable, though it lacks Xcode 26+ for
-          # the Liquid Glass icon's Assets.car. The .icns fallback still works.
+          # macos-13, not latest: macos-26-arm64 has Xcode 21.0.0 with linker segfaults.
+          # We use macos-13 (Xcode 14.x/15.x on Intel) which is stable, though it lacks
+          # Xcode 26+ for the Liquid Glass icon's Assets.car. The .icns fallback works.
           - name: macOS
             slug: macos
-            os: macos-14
+            os: macos-13
             rust-targets: aarch64-apple-darwin,x86_64-apple-darwin
             build-args: --target universal-apple-darwin
     defaults:
