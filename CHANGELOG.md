@@ -14,6 +14,11 @@ adds. See `native/README.md`, "Cutting a release".
 
 ## [Unreleased]
 
+### Changed
+
+- macOS release builds now use Apple's classic linker when needed, prefer Xcode 26 for the Liquid Glass icon and fall back to the standard icon on older runners, so releases complete reliably across the available macOS images.
+- Updated the Android Gradle wrapper, web build and test tooling, React type definitions, PostCSS and Lucide icons.
+
 ## [1.10.1] - 2026-11-24
 
 ### Added
