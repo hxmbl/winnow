@@ -13,6 +13,7 @@
 
 import { useCallback, useEffect, useRef } from "react";
 import { buttonClass } from "../button";
+import { focusablesWithin } from "../focusWalk";
 
 type Props = {
   /** Where focus goes when the sheet opens. Null focuses the sheet itself. */
@@ -77,10 +78,6 @@ type Props = {
   className?: string;
   children: React.ReactNode;
 };
-
-/** Elements that can hold focus, for the Tab trap. */
-const FOCUSABLE =
-  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 /**
  * How a surface arrives.
@@ -165,19 +162,9 @@ export function Sheet({
 
     const panel = panelRef.current;
     if (!panel) return;
-    const focusable = [...panel.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(
-      // `getClientRects()` rather than `offsetParent !== null`, which was wrong in both
-      // directions: `offsetParent` is null for a `position: fixed` element, so fixed
-      // content inside a sheet was dropped from the tab order while on screen; and it is
-      // the wrong instrument for a hidden control that is still in the tab order. A rect
-      // list answers the actual question — does this box exist on screen — for fixed and
-      // static positioning alike.
-      //
-      // `getBoundingClientRect()` would do the same thing for a zero-size box, but a
-      // control with no area is not one anybody can click either.
-      (element) =>
-        element.getClientRects().length > 0 || element === document.activeElement,
-    );
+    // The same on-screen rule the keyboard walk uses (`focusWalk.ts`, which holds the
+    // reasoning): a control with no box on screen is not one Tab should land on.
+    const focusable = focusablesWithin(panel);
     if (focusable.length === 0) {
       event.preventDefault();
       panel.focus();

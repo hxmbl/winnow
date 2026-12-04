@@ -28,6 +28,7 @@ import { AppMark } from "../AppMark";
 import { Avatar } from "./Avatar";
 import { Menu, type MenuAnchor, type MenuEntry } from "./Menu";
 import { anchorFromElement } from "../menuPlacement";
+import { jkArrow, stepIndex } from "../jkKeys";
 import { MAILBOX_ICON } from "../menus";
 import { panelOrder } from "../phoneDock";
 import type { Mailbox } from "../../core/model/email";
@@ -545,6 +546,22 @@ export function Sidebar({ open, onClose, touch, ...props }: SidebarProps) {
         event.stopPropagation();
         event.preventDefault();
         onClose();
+        return;
+      }
+      const arrow = jkArrow(event);
+      if (arrow === "ArrowDown" || arrow === "ArrowUp") {
+        // `j`/`k` and the arrows walk the sidebar's rows (STRM-787); never while typing.
+        const typing = event.target instanceof Element && event.target.closest("input, textarea, select, [contenteditable]");
+        const panel = panelRef.current;
+        if (typing || !panel) return;
+        const rows = [...panel.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(
+          (element) => element.getClientRects().length > 0,
+        );
+        const next = stepIndex(rows.length, rows.indexOf(document.activeElement as HTMLElement), arrow === "ArrowDown" ? 1 : -1);
+        if (next < 0) return;
+        event.preventDefault();
+        event.stopPropagation();
+        rows[next].focus({ preventScroll: false });
         return;
       }
       if (event.key !== "Tab") return;
