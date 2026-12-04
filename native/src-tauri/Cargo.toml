@@ -75,7 +75,7 @@ tauri-plugin-updater = { version = "2", default-features = false, features = ["r
 # activity's `onCreate`, so no Kotlin glue is needed.
 [target.'cfg(target_os = "android")'.dependencies]
 keyring-core = "1"
-android-native-keyring-store = "1"
+android-native-keyring-store = "2"
 # Writes an attachment to the `content://` URI Android's save picker returns.
 # Already in the tree through the dialog plugin; registered on Android only.
 tauri-plugin-fs = "2"
