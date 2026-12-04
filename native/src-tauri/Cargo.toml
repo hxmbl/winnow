@@ -97,7 +97,7 @@ features = ["async-io", "blocking-api"]
 
 # - Windows: clearing Winnow's Action Center entries (`ToastNotificationHistory`).
 [target.'cfg(target_os = "windows")'.dependencies.windows]
-version = "0.62"
+version = "0.101"
 features = ["UI_Notifications"]
 
 # - macOS: removing a delivered notification from Notification Centre (`NSUserNotificationCenter`).
