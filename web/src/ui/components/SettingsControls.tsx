@@ -10,6 +10,7 @@ import { SETTINGS, type SettingId } from "../settingsCatalog";
 import { SettingsExplain } from "../settingsExplainContext";
 import { placePopover, type PopoverPlacement } from "../settingsView";
 import { rowTapSwitch } from "../settingsRowTap";
+import { jkArrow } from "../jkKeys";
 import { Icon } from "./Icon";
 
 export function Section({ title, children }: { title?: string; children: React.ReactNode }) {
@@ -298,10 +299,11 @@ export function RadioCards<T extends string>({
                 onOptionClick?.(option.value);
               }}
               onKeyDown={(event) => {
-                if (event.key === "ArrowRight" || event.key === "ArrowDown") move(index + 1);
-                else if (event.key === "ArrowLeft" || event.key === "ArrowUp") move(index - 1);
-                else if (event.key === "Home") move(0);
-                else if (event.key === "End") move(options.length - 1);
+                const key = jkArrow(event);
+                if (key === "ArrowRight" || key === "ArrowDown") move(index + 1);
+                else if (key === "ArrowLeft" || key === "ArrowUp") move(index - 1);
+                else if (key === "Home") move(0);
+                else if (key === "End") move(options.length - 1);
                 else return;
                 event.preventDefault();
               }}

@@ -19,6 +19,7 @@ import { accountStatusLine } from "../accountsPage";
 import type { ThemeName } from "../theme";
 import { Icon } from "./Icon";
 import { ringColor } from "../ringColor";
+import { jkWalk } from "../focusWalk";
 
 export type AccountSwitcherProps = {
   accounts: readonly AccountSummary[];
@@ -94,7 +95,14 @@ export function AccountSwitcher(props: AccountSwitcherProps) {
       // dock showed straight through it on a phone.
       className="flex max-h-(--wn-sheet-max-h) w-full max-w-sheet-sm flex-col overflow-hidden rounded-pane border border-hairline bg-chrome shadow-lift"
     >
-      <div data-account-switcher="" className="thin-scroll min-h-0 flex-1 overflow-y-auto">
+      <div
+        data-account-switcher=""
+        // `j`/`k` walk the rows (STRM-787), wrapping from the last account into Add
+        // account and the footer's buttons; Enter and Space keep pressing them, and
+        // Escape falls through to the sheet, which closes.
+        onKeyDown={jkWalk()}
+        className="thin-scroll min-h-0 flex-1 overflow-y-auto"
+      >
         <SheetHeader title="Accounts" onClose={props.onClose} touch={props.phone} />
         <ul className="flex flex-col gap-0.5 p-2" aria-label="Signed-in accounts">
           {props.accounts.map((account, index) => {

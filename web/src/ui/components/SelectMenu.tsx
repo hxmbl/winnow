@@ -23,6 +23,7 @@ import { createPortal } from "react-dom";
 import { Check, ChevronDown } from "lucide-react";
 import { anchorFromElement, placeMenu } from "../menuPlacement";
 import { nextEnabled, typeAhead } from "../selectMenu";
+import { jkArrow } from "../jkKeys";
 import { Icon } from "./Icon";
 
 export type SelectOption<T extends string | number> = {
@@ -135,8 +136,10 @@ export function SelectMenu<T extends string | number>({
     };
   }, [open, close]);
 
+  // `j` and `k` are down and up here (STRM-787), so they no longer type-ahead to a value
+  // starting with J or K; every other letter still does.
   const onListKey = (event: React.KeyboardEvent) => {
-    switch (event.key) {
+    switch (jkArrow(event)) {
       case "ArrowDown":
         setActive((index) => nextEnabled(enabled, index, 1));
         break;
