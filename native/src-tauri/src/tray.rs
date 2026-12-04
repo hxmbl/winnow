@@ -45,7 +45,7 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
     )?;
 
     TrayIconBuilder::with_id(TRAY_ID)
-        .icon(icon)
+        .icon_templated(icon)
         .tooltip("Winnow")
         .menu(&menu)
         .show_menu_on_left_click(false)
