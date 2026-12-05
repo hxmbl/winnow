@@ -46,6 +46,19 @@ async function chooseLevel(p, dialog, label) {
   await p.waitForTimeout(200);
 }
 
+/**
+ * Leave Settings with focus still on one of its controls: since `j`/`k` navigation
+ * (STRM-787) Escape from inside a category's controls climbs to the category list
+ * first, so it can take two presses to get out. Press Escape until the sheet is gone.
+ */
+async function closeSettings(p) {
+  const dialog = p.locator('[role="dialog"][aria-label="Settings"]');
+  for (let press = 0; press < 3 && (await dialog.count()) > 0; press += 1) {
+    await p.keyboard.press("Escape");
+    await dialog.waitFor({ state: "detached", timeout: 2_000 }).catch(() => undefined);
+  }
+}
+
 export async function smokeCensor({ browser, URL, check, section, errors }) {
   section("blur sensitive info");
   {
@@ -73,7 +86,7 @@ export async function smokeCensor({ browser, URL, check, section, errors }) {
     const stored = await p.evaluate(() => JSON.parse(localStorage.getItem("winnow.preferences.v1") ?? "{}").censorLevel);
     check("choosing a step is saved on the device", stored === "emails", String(stored));
     check("Settings itself shows no real address", (await leaks(p)).length === 0, JSON.stringify(await leaks(p)));
-    await p.keyboard.press("Escape");
+    await closeSettings(p);
     await p.waitForTimeout(300);
 
     check("the list shows no real address", (await leaks(p)).length === 0, JSON.stringify(await leaks(p)));
@@ -128,7 +141,7 @@ export async function smokeCensor({ browser, URL, check, section, errors }) {
     await dialog.waitFor({ timeout: 5_000 });
     await dialog.locator('[data-category="privacy"]').first().click();
     await chooseLevel(p, dialog, "Off");
-    await p.keyboard.press("Escape");
+    await closeSettings(p);
     await openMailbox(p, '[data-nav="inbox"]');
     await p.locator("[data-row-count] [data-row-id]").nth(1).click();
     await p.waitForTimeout(400);
