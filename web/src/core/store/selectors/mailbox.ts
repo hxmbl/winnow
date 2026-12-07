@@ -26,7 +26,7 @@ import {
   type UserProfile,
 } from "../../model/profile";
 import { classifyAll, classifyEmail, type SignalMap } from "../../classify/classify";
-import { countAllFilters, rankFilters } from "../../classify/filters";
+import { countAllFilters, countAllFiltersDetailed, rankFiltersFromCounts } from "../../classify/filters";
 import { buildSearchBags, conversationFor, groupThreads, runInboxQuery } from "../../classify/pipeline";
 import { buildContactIndex, type ContactIndex } from "../../contacts/index";
 import type { GoogleContact } from "../../contacts/google";
@@ -56,8 +56,26 @@ function neutralSignalsFor(emails: readonly Email[]): SignalMap {
   return map;
 }
 
+const EMPTY_SEARCH_BAGS: ReadonlyMap<number, string> = new Map();
+
 export class MailboxSelectors {
   constructor(private readonly facets: SearchFacets) {}
+
+  /** Visible (not blocked) mail, memoised so selection/search changes don't refilter. */
+  private visibleCache: { all: readonly Email[]; blocked: readonly string[]; value: readonly Email[] } | null = null;
+  /** The open mailbox's listed rows, memoised by the inputs `listedIn` reads. */
+  private mailboxEmailsCache: {
+    visible: readonly Email[];
+    mailbox: string;
+    snoozes: unknown;
+    drafts: unknown;
+    scheduled: unknown;
+    value: readonly Email[];
+  } | null = null;
+  /** Search bags, memoised by mailbox identity (the query doesn't change the bags). */
+  private searchBagsCache: { emails: readonly Email[]; value: ReturnType<typeof buildSearchBags> } | null = null;
+  /** The open conversation's base rows (body-free), memoised to avoid rescanning visible. */
+  private conversationCache: { visible: readonly Email[]; threadId: string | undefined; gmailId: string; value: readonly Email[] } | null = null;
 
   /**
    * The user profile and the inbox's signals, memoised on the only inputs that can
@@ -250,13 +268,26 @@ export class MailboxSelectors {
     // Blocked senders are hidden from every view, and before the profile is built, or
     // their volume would still push them up the engagement ranking.
     let visible: readonly Email[] = state.all;
-    if (blockedList.length > 0) {
+    if (blockedList.length === 0) {
+      visible = state.all;
+      this.visibleCache = { all: state.all, blocked: blockedList, value: visible };
+    } else if (this.visibleCache && this.visibleCache.all === state.all && this.visibleCache.blocked === blockedList) {
+      visible = this.visibleCache.value;
+    } else {
       const blocked = new Set(blockedList.map((s) => s.toLowerCase()));
       visible = state.all.filter((email) => !blocked.has(email.sender.toLowerCase()));
+      this.visibleCache = { all: state.all, blocked: blockedList, value: visible };
     }
     // Drafts are their own list (see `StoreState.drafts`), never filtered by sender: the
     // sender of every draft is the user.
-    const mailboxEmails = store.listedIn(visible);
+    let mailboxEmails: readonly Email[];
+    const mc = this.mailboxEmailsCache;
+    if (mc && mc.visible === visible && mc.mailbox === state.mailbox && mc.snoozes === state.snoozes && mc.drafts === state.drafts && mc.scheduled === state.scheduled) {
+      mailboxEmails = mc.value;
+    } else {
+      mailboxEmails = store.listedIn(visible);
+      this.mailboxEmailsCache = { visible, mailbox: state.mailbox, snoozes: state.snoozes, drafts: state.drafts, scheduled: state.scheduled, value: mailboxEmails };
+    }
 
     // The profile is built from the *inbox*, not the current mailbox: learning "who you
     // read" from an archive or a bin would teach it the wrong thing. Memoised; see
@@ -281,7 +312,16 @@ export class MailboxSelectors {
     // Only when a search is running. See `searchBags`: the pipeline builds a bag on
     // demand, so the unsearched case is a fast path, not a different code path.
     const searching = state.searchQuery.trim().length > 0;
-    const searchBags = searching ? buildSearchBags(mailboxEmails) : new Map<number, string>();
+    let searchBags: ReadonlyMap<number, string> = EMPTY_SEARCH_BAGS;
+    if (searching) {
+      const cached = this.searchBagsCache;
+      if (cached && cached.emails === mailboxEmails) {
+        searchBags = cached.value;
+      } else {
+        searchBags = buildSearchBags(mailboxEmails);
+        this.searchBagsCache = { emails: mailboxEmails, value: searchBags };
+      }
+    }
 
     const queried = runInboxQuery({
       emails: mailboxEmails,
@@ -312,13 +352,14 @@ export class MailboxSelectors {
     // the count, the list a filter gives and "Why it's here" all agree. The permanent
     // pair stays pinned wherever you are.
     const railEmails = state.mailbox === "drafts" || state.mailbox === "scheduled" ? [] : mailboxEmails;
-    const rail = rankFilters(railEmails, signals, profile, this.filterHits);
+    const { messages: railMessageCounts, conversations: railCounts } = countAllFiltersDetailed(
+      railEmails,
+      signals,
+      profile,
+      this.filterHits,
+    );
+    const rail = rankFiltersFromCounts(railMessageCounts);
     const railWithActive = this.orderedRail(store, rail);
-    // Conversations, like the list's rows and the masthead's readout (`threads`).
-    const railCounts =
-      state.mailbox === "inbox"
-        ? countAllFilters(inboxForProfile, inboxSignals, profile, this.filterHits, "conversations")
-        : countAllFilters(railEmails, signals, profile, this.filterHits, "conversations");
     // Conversations, like every other pill number (`countAllFilters`).
     const railSenderCounts = new Map<string, number>();
     const railSenderThreads = new Map<string, Set<string>>();
@@ -385,9 +426,18 @@ export class MailboxSelectors {
     // thread is not blocking them. Body-bearing copies, because this is where a message
     // is actually *read*; everything above works on the body-free messages `state.all`
     // holds.
-    const conversation = selected
-      ? conversationFor(visible, selected.threadId, selected.gmailId).map((m) => store.withBody(m))
-      : [];
+    let conversation: Email[] = [];
+    if (selected) {
+      const cc = this.conversationCache;
+      const base =
+        cc && cc.visible === visible && cc.threadId === selected.threadId && cc.gmailId === selected.gmailId
+          ? cc.value
+          : conversationFor(visible, selected.threadId, selected.gmailId);
+      if (base !== cc?.value) {
+        this.conversationCache = { visible, threadId: selected.threadId, gmailId: selected.gmailId, value: base };
+      }
+      conversation = base.map((m) => store.withBody(m));
+    }
 
     return {
       emails: result.emails,
