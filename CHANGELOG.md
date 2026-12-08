@@ -14,6 +14,19 @@ adds. See `native/README.md`, "Cutting a release".
 
 ## [Unreleased]
 
+### Added
+
+- `j` and `k` now move down and up everywhere the arrow keys walk a list: the sidebar, popover menus, the account switcher, and Settings' category list, option cards and dropdowns. In Settings, Enter steps into a category's controls and Escape climbs back to the category list instead of closing Settings (STRM-787).
+
+### Changed
+
+- A large mailbox feels quicker: the filter rail is counted in one pass instead of two, mailbox unread counts in one pass instead of six, and search no longer rebuilds its index when you move between conversations (STRM-844, STRM-845, STRM-846).
+- Updated rustls to 0.23.48, the Tauri dialog, fs and window-state plugins, tauri-build, sha2, the Windows bindings (0.101) and the Android keyring store (2.0), the Kotlin Gradle plugin (2.5.0), the Tauri JS API, Vite, Playwright, Oxlint and Lucide icons.
+
+### Security
+
+- Updated serde_json to 1.0.157 for RUSTSEC-2026-0649 and RUSTSEC-2026-0650.
+
 ## [1.10.2] - 2026-12-02
 
 ### Changed
