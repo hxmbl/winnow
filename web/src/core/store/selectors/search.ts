@@ -19,6 +19,7 @@ type FacetCache = {
   search: string;
   profile: UserProfile;
   emails: readonly Email[];
+  signalsRef: ReadonlyMap<number, EmailSignals>;
   signals: readonly (EmailSignals | undefined)[];
   facets: FacetCounts | null;
 };
@@ -55,6 +56,16 @@ export class SearchFacets {
       hit.filters === filters &&
       hit.search === search &&
       hit.profile === profile &&
+      hit.emails === emails &&
+      hit.signalsRef === signals
+    ) {
+      return hit.facets;
+    }
+    if (
+      hit &&
+      hit.filters === filters &&
+      hit.search === search &&
+      hit.profile === profile &&
       hit.emails.length === emails.length &&
       emails.every((email, i) => hit.emails[i] === email && hit.signals[i] === signals.get(email.id))
     ) {
@@ -62,7 +73,15 @@ export class SearchFacets {
     }
     const searched = tokens.length > 0 ? emails.filter((email) => matchesSearch(email, tokens, searchBags)) : emails;
     const facets = countFacets(searched, signals, profile, filters, this.listedHits, tokens.length > 0);
-    this.cache = { filters, search, profile, emails, signals: emails.map((email) => signals.get(email.id)), facets };
+    this.cache = {
+      filters,
+      search,
+      profile,
+      emails,
+      signalsRef: signals,
+      signals: emails.map((email) => signals.get(email.id)),
+      facets,
+    };
     return facets;
   }
 }

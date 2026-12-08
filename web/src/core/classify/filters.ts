@@ -297,6 +297,56 @@ export function countFacets(
 }
 
 /**
+ * One pass over the mailbox that produces both rankings (message counts) and the
+ * conversation counts the rail displays.
+ *
+ * `derive()` needs both: ranking by how busy a bucket is (messages), and the number on
+ * the pill (conversations). Computing them separately walked the same mailbox twice.
+ */
+export function countAllFiltersDetailed(
+  inbox: readonly Email[],
+  signals: ReadonlyMap<number, EmailSignals>,
+  profile: UserProfile,
+  memo?: Parameters<typeof countAllFilters>[3],
+): { messages: Map<BuiltinSmartFilter, number>; conversations: Map<BuiltinSmartFilter, number> } {
+  const messageCounts = new Map<BuiltinSmartFilter, number>();
+  const threads = new Map<BuiltinSmartFilter, Set<string>>();
+  for (const email of inbox) {
+    const signal = signals.get(email.id);
+    if (!signal) continue;
+    const hit = memo?.get(email);
+    const ids = hit && hit.signal === signal && hit.profile === profile ? hit.ids : filtersFor(email, signal, profile);
+    if (memo && ids !== hit?.ids) memo.set(email, { signal, profile, ids });
+    for (const id of ids) {
+      messageCounts.set(id, (messageCounts.get(id) ?? 0) + 1);
+      addTo(threads, id, threadKey(email));
+    }
+  }
+  return { messages: messageCounts, conversations: sizes(threads) };
+}
+
+/** Rank the rail from precomputed message counts (see `countAllFiltersDetailed`). */
+export function rankFiltersFromCounts(counts: ReadonlyMap<BuiltinSmartFilter, number>): BuiltinSmartFilter[] {
+  const pinned = [...PERMANENT_FILTERS];
+
+  const magic = BUILTIN_FILTERS.filter(
+    (id) =>
+      !PERMANENT_FILTERS.includes(id) &&
+      id !== "unsafe" &&
+      (counts.get(id) ?? 0) > 0,
+  ).sort((a, b) => {
+    const countA = counts.get(a) ?? 0;
+    const countB = counts.get(b) ?? 0;
+    if (countA !== countB) return countB - countA;
+    // Equal counts fall back to catalog order, which is the canonical
+    // high-signal-first ordering.
+    return catalogIndex(a) - catalogIndex(b);
+  });
+
+  return [...pinned, ...magic, "unsafe"];
+}
+
+/**
  * Order the rail for display.
  *
  * Three groups, and the grouping is the design:
@@ -320,22 +370,5 @@ export function rankFilters(
   memo?: Parameters<typeof countAllFilters>[3],
 ): BuiltinSmartFilter[] {
   const counts = countAllFilters(inbox, signals, profile, memo);
-
-  const pinned = [...PERMANENT_FILTERS];
-
-  const magic = BUILTIN_FILTERS.filter(
-    (id) =>
-      !PERMANENT_FILTERS.includes(id) &&
-      id !== "unsafe" &&
-      (counts.get(id) ?? 0) > 0,
-  ).sort((a, b) => {
-    const countA = counts.get(a) ?? 0;
-    const countB = counts.get(b) ?? 0;
-    if (countA !== countB) return countB - countA;
-    // Equal counts fall back to catalog order, which is the canonical
-    // high-signal-first ordering.
-    return catalogIndex(a) - catalogIndex(b);
-  });
-
-  return [...pinned, ...magic, "unsafe"];
+  return rankFiltersFromCounts(counts);
 }
