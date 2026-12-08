@@ -353,6 +353,26 @@ describe("scale: archiving or binning one message", () => {
     expect(changed.has(bystander)).toBe(false);
   });
 
+  it("does not rebuild search bags on selection changes while searching", async () => {
+    const pipeline = await import("../classify/pipeline");
+    const spy = vi.spyOn(pipeline, "buildSearchBags");
+
+    const store = new WinnowStore({ seed: synth(2000) });
+    store.set({ searchQuery: "invoice" });
+    void store.view; // prime
+    const afterPrime = spy.mock.calls.length;
+    expect(afterPrime).toBeGreaterThan(0);
+
+    // Move selection around; the mailbox didn't change, so bags shouldn't rebuild.
+    const rows = store.view.threads;
+    for (let i = 0; i < Math.min(10, rows.length); i += 1) {
+      store.select(rows[i]!.representative.id);
+      void store.view;
+    }
+
+    expect(spy.mock.calls.length).toBe(afterPrime);
+  });
+
   it("the incremental profile counts equal a fresh count", async () => {
     const { profileStats, updateProfileStats, profileFromStats, buildUserProfile } = await import("../model/profile");
     const inbox = manySenders(2000, 300);
