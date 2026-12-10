@@ -766,6 +766,7 @@ jobs:
           VERSION: ${{ needs.prepare.outputs.version }}
           UPDATER_EXPECTED_PLATFORMS: ${{ vars.UPDATER_EXPECTED_PLATFORMS }}
           UPDATER_ALLOW_PARTIAL_RELEASE: ${{ vars.UPDATER_ALLOW_PARTIAL_RELEASE }}
+          NOTES_REF: ${{ inputs.ref || github.event.repository.default_branch }}
         run: |
           set -euo pipefail
           SIGS="$RUNNER_TEMP/sigs"
@@ -776,7 +777,15 @@ jobs:
           # The notes are the body's "What's new" (seeded from CHANGELOG.md, and whatever
           # was edited on the draft since), else the tag's CHANGELOG.md section.
           gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json body --jq .body > "$RUNNER_TEMP/body.md"
-          node web/scripts/release-notes.mjs from-body "$RUNNER_TEMP/body.md" "$TAG" > "$RUNNER_TEMP/notes.md"
+          # The tooling is checked out at this workflow's revision, so read the fallback
+          # CHANGELOG.md from the ref being released, as when this job checked that out.
+          CHANGELOG_AT_REF="$RUNNER_TEMP/CHANGELOG.at-ref.md"
+          if ! gh api -H "Accept: application/vnd.github.raw" \
+            "repos/$GITHUB_REPOSITORY/contents/CHANGELOG.md?ref=$NOTES_REF" > "$CHANGELOG_AT_REF"; then
+            echo "::warning title=Release notes::Could not read CHANGELOG.md at $NOTES_REF; the notes fallback uses this workflow revision's."
+            cp CHANGELOG.md "$CHANGELOG_AT_REF"
+          fi
+          node web/scripts/release-notes.mjs from-body "$RUNNER_TEMP/body.md" "$TAG" "$CHANGELOG_AT_REF" > "$RUNNER_TEMP/notes.md"
           PUB_DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
             node web/scripts/updater-manifest.mjs "$SIGS" "$VERSION" "$TAG" "$RUNNER_TEMP/notes.md" "$RUNNER_TEMP/latest.json" "$ASSETS"
           node web/scripts/updater-manifest.mjs validate "$RUNNER_TEMP/latest.json" "$ASSETS"
@@ -853,6 +862,7 @@ jobs:
           VERSION: ${{ needs.prepare.outputs.version }}
           UPDATER_EXPECTED_PLATFORMS: ${{ vars.UPDATER_EXPECTED_PLATFORMS }}
           UPDATER_ALLOW_PARTIAL_RELEASE: ${{ vars.UPDATER_ALLOW_PARTIAL_RELEASE }}
+          NOTES_REF: ${{ inputs.ref || github.event.repository.default_branch }}
         run: |
           set -euo pipefail
           SIGS="$RUNNER_TEMP/sigs"
@@ -863,7 +873,15 @@ jobs:
           # The notes are the body's "What's new" (seeded from CHANGELOG.md, and whatever
           # was edited on the draft since), else the tag's CHANGELOG.md section.
           gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json body --jq .body > "$RUNNER_TEMP/body.md"
-          node web/scripts/release-notes.mjs from-body "$RUNNER_TEMP/body.md" "$TAG" > "$RUNNER_TEMP/notes.md"
+          # The tooling is checked out at this workflow's revision, so read the fallback
+          # CHANGELOG.md from the ref being released, as when this job checked that out.
+          CHANGELOG_AT_REF="$RUNNER_TEMP/CHANGELOG.at-ref.md"
+          if ! gh api -H "Accept: application/vnd.github.raw" \
+            "repos/$GITHUB_REPOSITORY/contents/CHANGELOG.md?ref=$NOTES_REF" > "$CHANGELOG_AT_REF"; then
+            echo "::warning title=Release notes::Could not read CHANGELOG.md at $NOTES_REF; the notes fallback uses this workflow revision's."
+            cp CHANGELOG.md "$CHANGELOG_AT_REF"
+          fi
+          node web/scripts/release-notes.mjs from-body "$RUNNER_TEMP/body.md" "$TAG" "$CHANGELOG_AT_REF" > "$RUNNER_TEMP/notes.md"
           PUB_DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
             node web/scripts/updater-manifest.mjs "$SIGS" "$VERSION" "$TAG" "$RUNNER_TEMP/notes.md" "$RUNNER_TEMP/latest.json" "$ASSETS"
           node web/scripts/updater-manifest.mjs validate "$RUNNER_TEMP/latest.json" "$ASSETS"
