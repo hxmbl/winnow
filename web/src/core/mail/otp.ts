@@ -30,7 +30,7 @@ const KEYWORD =
 
 /** A number introduced as one of these is an identifier, not a code. */
 const IDENTIFIER_BEFORE =
-  /(?:order|tracking|track|invoice|receipt|reference|ref|account|acct|case|ticket|booking|reservation|flight|seat|gate|room|phone|tel|mobile|call|fax|zip|postcode|postal|po box|customer|member|policy|serial|model|item|sku|parcel|shipment|package|transaction|id)\s*(?:number|no\.?|num|#|id)?\s*(?:is|was)?\s*[:#]?\s*$/i;
+  /(?:order|tracking|track|invoice|receipt|reference|ref|account|acct|case|ticket|booking|reservation|flight|seat|gate|room|phone|tel|mobile|call|fax|zip|postcode|postal|po box|customer|member|policy|serial|model|item|sku|parcel|shipment|package|transaction|id)\s*(?:number|no\.?|num|#|id)?\s*(?:is|was)?\s*[:#–—-]?\s*$/i;
 
 /** Digits, alone or grouped as two halves: "418902", "418 902", "418-902". */
 const DIGITS = /(?<![\w.,$£€¥/:-])(\d{3,4})[ -](\d{3,4})(?![\w%/:-]|[.,]\d)|(?<![\w.,$£€¥/:#-])(\d{4,8})(?![\w%/:-]|[.,]\d)/g;
@@ -44,10 +44,18 @@ const ALNUM = /(?<![\w-])(?:G-)?([A-Za-z0-9]{4,10})(?![\w-])/g;
  */
 const PREFIXED = /(?<![\w-])([A-Za-z]{2,12})[ \t]*[-–—][ \t]*(\d{6,8})(?![\w-])/g;
 
+/**
+ * A "prefix" that is really the sentence's label ("Verification code - 482913") or an
+ * identifier ("Order-98765432"), not a credential prefix. Those fall through to the
+ * numeric pass so the digits alone are copied, or not copied at all.
+ */
+const LABEL_PREFIX =
+  /^(?:(?:codes?|otp|one|time|passcodes?|pass|pins?|verification|verify|verifying|security|sign|signin|login|log|2fa|two|factor|step|authenticat\w*|confirmation|access|is|was|are|the|your|here|below|number|no|num|id|order|tracking|track|invoice|receipt|reference|ref|account|acct|case|ticket|booking|reservation|flight|seat|gate|room|phone|tel|mobile|call|fax|zip|postcode|postal|customer|member|policy|serial|model|item|sku|parcel|shipment|package|transaction)(?:number|no|num|id)?)$/i;
+
 /** The longest gap allowed between a keyword and a code in the "nearby" case. */
 const NEAR = 60;
 
-type Candidate = { code: string; start: number; end: number; grouped: boolean };
+type Candidate = { code: string; start: number; end: number; grouped: boolean; prefix?: string };
 
 function digitCandidates(text: string): Candidate[] {
   const out: Candidate[] = [];
@@ -75,6 +83,7 @@ function prefixedCandidates(text: string): Candidate[] {
       start,
       end: start + match[0].length,
       grouped: false,
+      prefix: match[1]!,
     });
   }
   return out;
@@ -197,6 +206,7 @@ function findIn(text: string, subjectHasKeyword: boolean): string | null {
   // 1. A prefixed code ("VW - 123456") keeps its prefix and hyphen; the digits alone
   // are not the code the user has to type.
   for (const candidate of prefixedCandidates(text)) {
+    if (LABEL_PREFIX.test(candidate.prefix ?? "")) continue;
     if (promotional(text, candidate.start)) continue;
     if (IDENTIFIER_BEFORE.test(text.slice(Math.max(0, candidate.start - 32), candidate.start))) continue;
     if (
@@ -230,6 +240,8 @@ function findIn(text: string, subjectHasKeyword: boolean): string | null {
   // not get in on the weaker nearby evidence.
   for (const match of text.matchAll(ALNUM)) {
     const token = match[1]!;
+    // "2FA" is a keyword, not a code; a lone ordinal or time like "4TH"/"10AM" isn't one.
+    if (/^\d+(?:ST|ND|RD|TH|FA|AM|PM)$/i.test(token)) continue;
     const googleCode = match[0].startsWith("G-") && /^\d{4,8}$/.test(token);
     if (!googleCode && !plausibleAlnum(text, token, match.index ?? 0)) continue;
     const start = match.index ?? 0;
