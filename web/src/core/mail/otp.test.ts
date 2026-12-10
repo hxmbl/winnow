@@ -10,7 +10,22 @@ describe("detectCode: finds the code", () => {
     ["four digits after security code", "Security", "Your security code is 5521.", "5521"],
     ["a PIN with a leading zero", "Your one-time PIN", "PIN 0042", "0042"],
     ["alphanumeric after a keyword", "2FA", "Your 2FA code: AB12CD", "AB12CD"],
+    ["four-letter two-digit code right after a keyword", "", "Your verification code is ABCD12.", "ABCD12"],
     ["alphanumeric before a keyword", "Your login code", "Enter K7Q2X9 to log in.", "K7Q2X9"],
+    [
+      "five-character alphanumeric with words between the keyword and code",
+      "Confirm your email",
+      "Your confirmation code for the help form is H7K2M.",
+      "H7K2M",
+    ],
+    ["eight-character alphanumeric near a keyword", "Sign in", "Sign in with AB12CD34 to continue.", "AB12CD34"],
+    ["prefixed code with spaces", "Your Ubiquiti verification code", "Your one-time code is VW - 123456. It expires in 10 minutes.", "VW-123456"],
+    ["prefixed code without spaces", "", "Verification code: UBNT-482913", "UBNT-482913"],
+    ["an adjacent numeric code beats a nearby prefixed order", "", "Your verification code is 482913. AB-123456 is your order number.", "482913"],
+    ["an adjacent mixed code beats a nearby prefixed order", "", "Your verification code is K7Q2X9. AB-123456 is your order number.", "K7Q2X9"],
+    ["an adjacent Google code beats a later login name", "", "Your verification code is G-482913. JSMITH01 is your login name.", "482913"],
+    ["a code label is not a credential prefix", "", "Verification code - 482913", "482913"],
+    ["a code label with a leading word is not a prefix", "Verify", "Your verification code - 123456", "123456"],
     ["Google's G- prefix", "G-482913 is your Google verification code", "", "482913"],
     ["a year-like code right after 'passcode is'", "", "Your passcode is 2048", "2048"],
     ["the snippet only, with a nearby keyword", "Sign in to Acme", "Hi! 734021 Use this to finish signing in.", "734021"],
@@ -35,9 +50,17 @@ describe("detectCode: false positives", () => {
     ["a zip code", "Sign-in from a new place", "Signed in near San Francisco, CA 94107."],
     ["a promo code", "Your code", "Use promo code SAVE20 for 20% off."],
     ["a checkout code", "48% off everything", "Use code SPRING48 at checkout. Free shipping on orders over £50."],
+    ["a mixed shopping code nearby", "Deals", "Use code AB12CD at checkout."],
+    ["a prefixed shopping code nearby", "Deals", "Use code VW-123456 at checkout."],
     ["a percentage", "Login streak", "Your login streak beat 2500% of members."],
     ["a login ID", "Your login details", "Your login ID is JSMITH01."],
     ["a reference number", "Verify your booking", "Booking reference 884213. Please verify your details."],
+    ["an alphanumeric invoice next to a verification notice", "Verification", "Your invoice AB12CD34 is ready. Please verify your email."],
+    ["an identifier's prefix is not a credential prefix", "Verify your email", "Your verification is complete. Order-98765432 ships in 2 days."],
+    ["a promotional label is not a credential prefix", "", "Your verification is complete. Use promo - 123456 at checkout."],
+    ["an identifier's spaced prefix is not a credential prefix", "Verify your email", "Your verification is complete. Order - 98765432 ships in 2 days."],
+    ["an ordinal or time is not a code", "Account notice", "Your verification code was sent at 10AM."],
+    ["an ordinal number is not a code", "Your code", "Enter your verification code by the 14TH."],
   ];
   for (const [name, subject, text] of cases) {
     it(name, () => expect(detectCode(subject, text)).toBeNull());
@@ -50,6 +73,8 @@ describe("formatCode", () => {
     expect(formatCode("41890211")).toBe("4189 0211");
     expect(formatCode("7741")).toBe("7741");
     expect(formatCode("AB12CD")).toBe("AB12CD");
+    expect(formatCode("VW-123456")).toBe("VW-123456");
+    expect(formatCode("UBNT-482913")).toBe("UBNT-482913");
   });
 });
 
@@ -81,6 +106,16 @@ describe("codes on the email model", () => {
     expect(loaded.code).toBe("552107");
     // A re-fetch of the metadata keeps the body and its code.
     expect(keepLoadedBody(metadata, loaded).code).toBe("552107");
+  });
+
+  it("lets the full body supersede a provisional snippet match", async () => {
+    const { withLoadedBody } = await import("../model/email");
+    const { DEMO_EMAILS } = await import("../data/demo");
+    const base = DEMO_EMAILS.find((email) => email.gmailId === "demo-codes-1")!;
+    // The snippet only yields a weak nearby alphanumeric tag.
+    const metadata = { ...base, subject: "Verify", body: "Verify here: AB12CD34", bodyLoaded: false, code: "AB12CD34" };
+    const loaded = withLoadedBody(metadata, { body: "Your verification code is 552107.", attachments: [] });
+    expect(loaded.code).toBe("552107");
   });
 
   it("puts the demo's Okta code inside the row chip's window when the demo opens", async () => {

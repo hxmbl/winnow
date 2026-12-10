@@ -368,8 +368,9 @@ export function withLoadedBody(email: Email, loaded: LoadedBody): Email {
     attachments: loaded.attachments,
     bodyLoaded: true,
     attachmentHint: undefined,
-    // The snippet may have cut the code off; the whole body is the better witness.
-    code: email.code || detectCode(email.subject, loaded.body),
+    // The snippet may have cut the code off, or produced a weaker nearby match; the
+    // whole body is the better witness, so its answer supersedes the provisional one.
+    code: detectCode(email.subject, loaded.body) ?? email.code ?? null,
   };
 }
 
