@@ -157,6 +157,11 @@ export function useKeyboard(context: KeyboardContext): void {
       ) {
         event.preventDefault();
         setSelection(EMPTY_SELECTION);
+        // Escape cancels a pending `g` too, so `g Esc t` never reaches Trash.
+        if (navigationChordRef.current !== null) {
+          window.clearTimeout(navigationChordRef.current);
+          navigationChordRef.current = null;
+        }
         return;
       }
 
@@ -229,7 +234,8 @@ export function useKeyboard(context: KeyboardContext): void {
         // Focus may have moved into Search or another modal since the `g`. Then the
         // partial chord is abandoned and the key takes its normal route below, so a
         // field keeps its characters and Escape still blurs or closes as usual.
-        if (canvasOwnsKey) {
+        const plainKey = !event.ctrlKey && !event.metaKey && !event.altKey;
+        if (canvasOwnsKey && plainKey) {
           const destination = ({ i: "inbox", a: "archive", s: "settings", t: "trash" } as const)[event.key as "i" | "a" | "s" | "t"];
           if (destination) {
             event.preventDefault();

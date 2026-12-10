@@ -387,6 +387,26 @@ describe("useKeyboard", () => {
     search.remove();
   });
 
+  it("Escape that clears a selection also cancels a pending g chord", () => {
+    const selectionRef = { current: new Set([7]) };
+    const setSelection = vi.fn((next: Set<number>) => {
+      selectionRef.current = next;
+    });
+    const { store } = setup(makeSnapshot(), makeStore(), { selectionRef, setSelection });
+    press({ key: "g" });
+    press({ key: "Escape" });
+    expect(setSelection).toHaveBeenCalledWith(EMPTY_SELECTION);
+    press({ key: "t" });
+    expect(store.setMailbox).not.toHaveBeenCalled();
+  });
+
+  it("a modified key does not complete a g chord", () => {
+    const { store } = setup();
+    press({ key: "g" });
+    press({ key: "t", ctrlKey: true });
+    expect(store.setMailbox).not.toHaveBeenCalled();
+  });
+
   it("ArrowDown scrolls the open reader instead of moving the cursor", () => {
     const setScrollStep = vi.fn();
     setup(makeSnapshot({ view: viewer(42) }), makeStore(), { setScrollStep });
