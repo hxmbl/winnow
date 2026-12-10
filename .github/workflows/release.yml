@@ -747,10 +747,11 @@ jobs:
     permissions:
       contents: write
     steps:
-      - name: Checkout code
+      # Release tooling comes from this workflow revision, not necessarily an older tagged checkout.
+      - name: Checkout release tooling
         uses: actions/checkout@v7
         with:
-          ref: ${{ inputs.ref || github.event.repository.default_branch }}
+          ref: ${{ github.sha }}
           persist-credentials: false
 
       - name: Setup Node.js
@@ -828,11 +829,12 @@ jobs:
       # Dispatching docker.yml once the release is live.
       actions: write
     steps:
-      - name: Checkout code
+      - name: Checkout release tooling
         if: needs.prepare.outputs.updater == 'true'
         uses: actions/checkout@v7
         with:
-          ref: ${{ inputs.ref || github.event.repository.default_branch }}
+          # Do not require an older tagged checkout to contain this workflow's validator.
+          ref: ${{ github.sha }}
           persist-credentials: false
 
       - name: Setup Node.js
@@ -891,8 +893,26 @@ jobs:
           # release publishes as before and the notice in the job summary says why.
           if [ "$UPDATER" = "true" ]; then
             printf '%s\n' "$ASSETS" | grep -qxF "latest.json" || MISSING="$MISSING latest.json"
+            MAC_UPDATER=false
+            APPIMAGE_UPDATER=false
             if [ "$PARTIAL" = "false" ]; then
-              SUFFIXES="$SUFFIXES universal.app.tar.gz universal.app.tar.gz.sig amd64.AppImage.sig"
+              MAC_UPDATER=true
+              APPIMAGE_UPDATER=true
+            else
+              EXPECTED_KEYS="$(printf '%s' "${UPDATER_EXPECTED_PLATFORMS:-}" | tr -d '[:space:]')"
+              case ",$EXPECTED_KEYS," in
+                *,darwin-aarch64,*|*,darwin-x86_64,*|*,darwin-aarch64-app,*|*,darwin-x86_64-app,*) MAC_UPDATER=true ;;
+              esac
+              case ",$EXPECTED_KEYS," in
+                *,linux-x86_64,*|*,linux-x86_64-appimage,*) APPIMAGE_UPDATER=true ;;
+              esac
+            fi
+            # Keep version-specific bundle + signature checks for every retained artifact family.
+            if [ "$MAC_UPDATER" = "true" ]; then
+              SUFFIXES="$SUFFIXES universal.app.tar.gz universal.app.tar.gz.sig"
+            fi
+            if [ "$APPIMAGE_UPDATER" = "true" ]; then
+              SUFFIXES="$SUFFIXES amd64.AppImage.sig"
             fi
           fi
           for SUFFIX in $SUFFIXES; do

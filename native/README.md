@@ -370,8 +370,12 @@ comma-separated exact key set. A reduced set is rejected unless
 then print which keys are supported and which are omitted. The checks run when the
 initial draft `latest.json` is written, when publishing refreshes it from any edited
 release notes, and at the final publish gate; reduced-platform support is not inferred
-from missing files. Android, Debian, checksum, Docker, and other distribution outputs
-are separate from updater key completeness.
+from missing files. Version-specific macOS and AppImage updater bundle/signature checks
+remain whenever any key for that artifact family is retained, rather than being waived
+as an all-or-nothing group in reduced mode. Android, Debian, checksum, Docker, and other
+distribution outputs are separate from updater key completeness. Release tooling itself
+is checked out from the workflow revision, so re-running an older tag does not require
+that tag's checkout to contain this validator.
 
 ## The command surface
 
