@@ -359,6 +359,20 @@ key in `tauri.conf.json` must match the private key: replacing the key means eve
 installed copy stops accepting updates until it is reinstalled by hand. Generate a
 pair with `npx @tauri-apps/cli signer generate -w winnow.key`.
 
+**Completeness.** With updater signing enabled, manifest generation and publishing
+fail closed unless `latest.json` has schema-valid metadata, the exact required
+platform keys, non-empty signatures, and URLs naming artifacts (and `.sig` files)
+attached to the same release. The full key set is `darwin-aarch64`, `darwin-x86_64`,
+`darwin-aarch64-app`, `darwin-x86_64-app`, `linux-x86_64`, and `linux-x86_64-appimage`.
+The repository variable `UPDATER_EXPECTED_PLATFORMS` can name a different
+comma-separated exact key set. A reduced set is rejected unless
+`UPDATER_ALLOW_PARTIAL_RELEASE=1` is also set; intentional partial-platform releases
+then print which keys are supported and which are omitted. The checks run when the
+initial draft `latest.json` is written, when publishing refreshes it from any edited
+release notes, and at the final publish gate; reduced-platform support is not inferred
+from missing files. Android, Debian, checksum, Docker, and other distribution outputs
+are separate from updater key completeness.
+
 ## The command surface
 
 Every command in `commands.rs` has a binding in `web/src/platform/desktop.ts`

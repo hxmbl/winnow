@@ -763,17 +763,22 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.prepare.outputs.tag }}
           VERSION: ${{ needs.prepare.outputs.version }}
+          UPDATER_EXPECTED_PLATFORMS: ${{ vars.UPDATER_EXPECTED_PLATFORMS }}
+          UPDATER_ALLOW_PARTIAL_RELEASE: ${{ vars.UPDATER_ALLOW_PARTIAL_RELEASE }}
         run: |
           set -euo pipefail
           SIGS="$RUNNER_TEMP/sigs"
           mkdir -p "$SIGS"
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern '*.sig' --dir "$SIGS" --clobber
+          ASSETS="$RUNNER_TEMP/release-assets.txt"
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' > "$ASSETS"
           # The notes are the body's "What's new" (seeded from CHANGELOG.md, and whatever
           # was edited on the draft since), else the tag's CHANGELOG.md section.
           gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json body --jq .body > "$RUNNER_TEMP/body.md"
           node web/scripts/release-notes.mjs from-body "$RUNNER_TEMP/body.md" "$TAG" > "$RUNNER_TEMP/notes.md"
           PUB_DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-            node web/scripts/updater-manifest.mjs "$SIGS" "$VERSION" "$TAG" "$RUNNER_TEMP/notes.md" "$RUNNER_TEMP/latest.json"
+            node web/scripts/updater-manifest.mjs "$SIGS" "$VERSION" "$TAG" "$RUNNER_TEMP/notes.md" "$RUNNER_TEMP/latest.json" "$ASSETS"
+          node web/scripts/updater-manifest.mjs validate "$RUNNER_TEMP/latest.json" "$ASSETS"
           gh release upload "$TAG" "$RUNNER_TEMP/latest.json" --clobber --repo "$GITHUB_REPOSITORY"
 
   # Cut release (or a manual run with publish) takes the draft live, but only when
@@ -815,7 +820,7 @@ jobs:
   publish:
     name: Publish release
     needs: [prepare, build, web-bundle, android, updater-manifest, checksums]
-    if: ${{ !cancelled() && needs.prepare.outputs.publish == 'true' && inputs.publish }}
+    if: ${{ !cancelled() && !failure() && needs.prepare.outputs.publish == 'true' && inputs.publish }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -844,17 +849,22 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.prepare.outputs.tag }}
           VERSION: ${{ needs.prepare.outputs.version }}
+          UPDATER_EXPECTED_PLATFORMS: ${{ vars.UPDATER_EXPECTED_PLATFORMS }}
+          UPDATER_ALLOW_PARTIAL_RELEASE: ${{ vars.UPDATER_ALLOW_PARTIAL_RELEASE }}
         run: |
           set -euo pipefail
           SIGS="$RUNNER_TEMP/sigs"
           mkdir -p "$SIGS"
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern '*.sig' --dir "$SIGS" --clobber
+          ASSETS="$RUNNER_TEMP/release-assets.txt"
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' > "$ASSETS"
           # The notes are the body's "What's new" (seeded from CHANGELOG.md, and whatever
           # was edited on the draft since), else the tag's CHANGELOG.md section.
           gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json body --jq .body > "$RUNNER_TEMP/body.md"
           node web/scripts/release-notes.mjs from-body "$RUNNER_TEMP/body.md" "$TAG" > "$RUNNER_TEMP/notes.md"
           PUB_DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-            node web/scripts/updater-manifest.mjs "$SIGS" "$VERSION" "$TAG" "$RUNNER_TEMP/notes.md" "$RUNNER_TEMP/latest.json"
+            node web/scripts/updater-manifest.mjs "$SIGS" "$VERSION" "$TAG" "$RUNNER_TEMP/notes.md" "$RUNNER_TEMP/latest.json" "$ASSETS"
+          node web/scripts/updater-manifest.mjs validate "$RUNNER_TEMP/latest.json" "$ASSETS"
           gh release upload "$TAG" "$RUNNER_TEMP/latest.json" --clobber --repo "$GITHUB_REPOSITORY"
 
       - name: Check every bundle is attached
@@ -863,18 +873,27 @@ jobs:
           TAG: ${{ needs.prepare.outputs.tag }}
           VERSION: ${{ needs.prepare.outputs.version }}
           UPDATER: ${{ needs.prepare.outputs.updater }}
+          UPDATER_EXPECTED_PLATFORMS: ${{ vars.UPDATER_EXPECTED_PLATFORMS }}
+          UPDATER_ALLOW_PARTIAL_RELEASE: ${{ vars.UPDATER_ALLOW_PARTIAL_RELEASE }}
         run: |
           set -euo pipefail
           ASSETS="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')"
           printf 'Attached:\n%s\n' "$ASSETS"
           MISSING=""
           SUFFIXES="amd64.AppImage amd64.deb universal.dmg android-universal.apk"
+          PARTIAL=false
+          PARTIAL_INPUT="$(printf '%s' "${UPDATER_ALLOW_PARTIAL_RELEASE:-}" | tr '[:upper:]' '[:lower:]')"
+          case "$PARTIAL_INPUT" in
+            1|true|yes) PARTIAL=true ;;
+          esac
           # With the signing key, self-update is part of the release: the signed macOS
           # tarball, both signatures and latest.json must be there too. Without it the
           # release publishes as before and the notice in the job summary says why.
           if [ "$UPDATER" = "true" ]; then
-            SUFFIXES="$SUFFIXES universal.app.tar.gz universal.app.tar.gz.sig amd64.AppImage.sig"
             printf '%s\n' "$ASSETS" | grep -qxF "latest.json" || MISSING="$MISSING latest.json"
+            if [ "$PARTIAL" = "false" ]; then
+              SUFFIXES="$SUFFIXES universal.app.tar.gz universal.app.tar.gz.sig amd64.AppImage.sig"
+            fi
           fi
           for SUFFIX in $SUFFIXES; do
             NAME="Winnow_${VERSION}_${SUFFIX}"
@@ -888,6 +907,16 @@ jobs:
               printf '%s\n' "$ASSETS" | grep -qxF "$FILE" || MISSING="$MISSING $FILE"
             done
           done
+          # The release-critical updater check is shared with manifest generation:
+          # exact configured key set, schema, non-empty signatures, and attached assets.
+          if [ "$UPDATER" = "true" ]; then
+            ASSETS_FILE="$RUNNER_TEMP/release-assets.txt"
+            printf '%s\n' "$ASSETS" > "$ASSETS_FILE"
+            VALIDATE_DIR="$RUNNER_TEMP/updater-validation"
+            mkdir -p "$VALIDATE_DIR"
+            gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern latest.json --dir "$VALIDATE_DIR" --clobber
+            node web/scripts/updater-manifest.mjs validate "$VALIDATE_DIR/latest.json" "$ASSETS_FILE"
+          fi
           if [ -n "$MISSING" ]; then
             echo "::error::Not publishing: missing$MISSING. The draft is left for you to finish or publish by hand."
             exit 1
