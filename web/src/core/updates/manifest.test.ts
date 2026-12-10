@@ -90,6 +90,12 @@ describe("latest.json", () => {
     expect(updaterManifestErrors({ ...manifest, pub_date: "not a date" })).toContain(
       "schema: `pub_date` must be an RFC 3339 timestamp",
     );
+    expect(updaterManifestErrors({ ...manifest, pub_date: "2026-02-30T18:00:00Z" })).toContain(
+      "schema: `pub_date` must be an RFC 3339 timestamp",
+    );
+    expect(updaterManifestErrors({ ...manifest, pub_date: "2026-02-28T18:00:00Z" })).not.toContain(
+      "schema: `pub_date` must be an RFC 3339 timestamp",
+    );
     expect(
       updaterManifestErrors({ ...manifest, platforms: { ...manifest.platforms, [key]: { ...platform, signature: " " } } }),
     ).toContain(`platform ${key}: \`signature\` is missing or empty`);
@@ -99,6 +105,20 @@ describe("latest.json", () => {
         { urlPrefix: assetUrl(input.repo, input.tag, "") },
       ),
     ).toContain(`platform ${key}: URL is not in this release (https://example.com/x)`);
+    const escapedReleaseUrl = platform.url.replace(`/${input.tag}/`, `/${input.tag}/../v1.4.0/`);
+    expect(
+      updaterManifestErrors(
+        { ...manifest, platforms: { ...manifest.platforms, [key]: { ...platform, url: escapedReleaseUrl } } },
+        { urlPrefix: assetUrl(input.repo, input.tag, "") },
+      ),
+    ).toContain(`platform ${key}: URL is not in this release (${escapedReleaseUrl})`);
+    const extraPathUrl = platform.url.replace(`/${input.tag}/`, `/${input.tag}/extra/`);
+    expect(
+      updaterManifestErrors(
+        { ...manifest, platforms: { ...manifest.platforms, [key]: { ...platform, url: extraPathUrl } } },
+        { urlPrefix: assetUrl(input.repo, input.tag, "") },
+      ),
+    ).toContain(`platform ${key}: URL is not in this release (${extraPathUrl})`);
     expect(updaterManifestErrors(manifest, { releaseAssets: [] })).toContain(
       `platform ${key}: URL asset is not attached to this release (${attachedName})`,
     );

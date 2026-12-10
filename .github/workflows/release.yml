@@ -882,7 +882,7 @@ jobs:
           MISSING=""
           SUFFIXES="amd64.AppImage amd64.deb universal.dmg android-universal.apk"
           PARTIAL=false
-          PARTIAL_INPUT="$(printf '%s' "${UPDATER_ALLOW_PARTIAL_RELEASE:-}" | tr '[:upper:]' '[:lower:]')"
+          PARTIAL_INPUT="$(printf '%s' "${UPDATER_ALLOW_PARTIAL_RELEASE:-}" | tr '[:upper:]' '[:lower:]' | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
           case "$PARTIAL_INPUT" in
             1|true|yes) PARTIAL=true ;;
           esac

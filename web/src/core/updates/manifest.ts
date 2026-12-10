@@ -94,6 +94,23 @@ function assetNameFromUrl(rawUrl: string): string | null {
   }
 }
 
+function hasValidCalendarDay(value: string): boolean {
+  const match = value.match(/^(\d{4})-(\d{2})-(\d{2})T/);
+  if (!match) return false;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  if (month < 1 || month > 12 || day < 1) return false;
+  const leapYear = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+  const daysInMonth = [31, leapYear ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  return day <= daysInMonth[month - 1];
+}
+
+function isValidRfc3339(value: string): boolean {
+  if (!RFC3339.test(value) || !hasValidCalendarDay(value)) return false;
+  return !Number.isNaN(Date.parse(value));
+}
+
 /** Schema, completeness, signature, and (when given) release-asset checks for `latest.json`. */
 export function updaterManifestErrors(manifest: unknown, options: ValidateUpdaterManifestOptions = {}): string[] {
   const errors: string[] = [];
@@ -102,7 +119,7 @@ export function updaterManifestErrors(manifest: unknown, options: ValidateUpdate
   if (typeof manifest.version !== "string" || !manifest.version.trim()) errors.push("schema: `version` is required");
   else if (!SEMVER.test(manifest.version)) errors.push("schema: `version` must be valid semver");
   if (typeof manifest.notes !== "string") errors.push("schema: `notes` must be a string");
-  if (typeof manifest.pub_date !== "string" || !RFC3339.test(manifest.pub_date) || Number.isNaN(Date.parse(manifest.pub_date))) {
+  if (typeof manifest.pub_date !== "string" || !isValidRfc3339(manifest.pub_date)) {
     errors.push("schema: `pub_date` must be an RFC 3339 timestamp");
   }
 
@@ -137,16 +154,39 @@ export function updaterManifestErrors(manifest: unknown, options: ValidateUpdate
     if (typeof rawUrl !== "string" || !rawUrl.trim()) {
       errors.push(`schema: platform ${key} has no \`url\``);
     } else {
+      let url: URL | null = null;
       try {
-        new URL(rawUrl);
+        url = new URL(rawUrl);
         urlValid = true;
       } catch {
         errors.push(`schema: platform ${key} has an invalid \`url\``);
       }
       assetName = assetNameFromUrl(rawUrl);
       if (urlValid && !assetName) errors.push(`schema: platform ${key} URL has no asset name`);
-      if (options.urlPrefix && !rawUrl.startsWith(options.urlPrefix)) {
-        errors.push(`platform ${key}: URL is not in this release (${rawUrl})`);
+      if (options.urlPrefix && url) {
+        let expectedPrefix: URL | null = null;
+        try {
+          expectedPrefix = new URL(options.urlPrefix);
+        } catch {
+          errors.push(`platform ${key}: invalid expected release URL prefix (${options.urlPrefix})`);
+        }
+        if (expectedPrefix) {
+          const expectedPathPrefix = expectedPrefix.pathname.endsWith("/")
+            ? expectedPrefix.pathname
+            : `${expectedPrefix.pathname}/`;
+          const inReleaseDirectory = url.pathname.startsWith(expectedPathPrefix);
+          const remainder = inReleaseDirectory ? url.pathname.slice(expectedPathPrefix.length) : "";
+          const sameReleaseUrl =
+            url.origin === expectedPrefix.origin &&
+            url.username === "" &&
+            url.password === "" &&
+            url.search === "" &&
+            url.hash === "" &&
+            inReleaseDirectory &&
+            remainder.length > 0 &&
+            !remainder.includes("/");
+          if (!sameReleaseUrl) errors.push(`platform ${key}: URL is not in this release (${rawUrl})`);
+        }
       }
       if (releaseAssets && assetName && !releaseAssets.has(assetName)) {
         errors.push(`platform ${key}: URL asset is not attached to this release (${assetName})`);
