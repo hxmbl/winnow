@@ -18,6 +18,7 @@ function makeStore() {
     moveCursor: vi.fn(),
     openCursor: vi.fn(),
     closeReader: vi.fn(),
+    setMailbox: vi.fn(),
     setOverlay: vi.fn(),
     moveNavigation: vi.fn(),
     activateNavigation: vi.fn(),
@@ -342,6 +343,84 @@ describe("useKeyboard", () => {
     expect(store.setOverlay).toHaveBeenLastCalledWith("shortcuts");
     press({ key: "," });
     expect(store.setOverlay).toHaveBeenLastCalledWith("settings");
+  });
+
+  it("routes Winnow's g chords to mailboxes and Settings", () => {
+    const { store } = setup();
+    press({ key: "g" });
+    press({ key: "i" });
+    expect(store.setMailbox).toHaveBeenLastCalledWith("inbox");
+    press({ key: "g" });
+    press({ key: "a" });
+    expect(store.setMailbox).toHaveBeenLastCalledWith("archive");
+    press({ key: "g" });
+    press({ key: "s" });
+    expect(store.setOverlay).toHaveBeenLastCalledWith("settings");
+    press({ key: "g" });
+    press({ key: "t" });
+    expect(store.setMailbox).toHaveBeenLastCalledWith("trash");
+  });
+
+  it("abandons a g chord when focus moves into a text field", () => {
+    const search = document.createElement("input");
+    document.body.append(search);
+    const { store } = setup(makeSnapshot(), makeStore(), { searchRef: { current: search } });
+    press({ key: "g" });
+    search.focus();
+    const event = press({ key: "i" }, search);
+    expect(store.setMailbox).not.toHaveBeenCalled();
+    expect(event.defaultPrevented).toBe(false);
+  });
+
+  it("handles Escape normally after abandoning a g chord in Search", () => {
+    const search = document.createElement("input");
+    document.body.append(search);
+    const { store } = setup(makeSnapshot({ searchQuery: "migration" }), makeStore(), {
+      searchRef: { current: search },
+    });
+    press({ key: "g" });
+    search.focus();
+    const event = press({ key: "Escape" }, search);
+    expect(store.setMailbox).not.toHaveBeenCalled();
+    expect(store.setSearchQuery).toHaveBeenCalledWith("");
+    expect(event.defaultPrevented).toBe(true);
+    search.remove();
+  });
+
+  it("Escape that clears a selection also cancels a pending g chord", () => {
+    const selectionRef = { current: new Set([7]) };
+    const setSelection = vi.fn((next: Set<number>) => {
+      selectionRef.current = next;
+    });
+    const { store } = setup(makeSnapshot(), makeStore(), { selectionRef, setSelection });
+    press({ key: "g" });
+    press({ key: "Escape" });
+    expect(setSelection).toHaveBeenCalledWith(EMPTY_SELECTION);
+    press({ key: "t" });
+    expect(store.setMailbox).not.toHaveBeenCalled();
+  });
+
+  it("a modified key does not complete a g chord", () => {
+    const { store } = setup();
+    press({ key: "g" });
+    press({ key: "t", ctrlKey: true });
+    expect(store.setMailbox).not.toHaveBeenCalled();
+  });
+
+  it("a key handled before the chord router still spends a pending g", () => {
+    const { store } = setup();
+    press({ key: "g" });
+    press({ key: "a", ctrlKey: true });
+    press({ key: "t" });
+    expect(store.setMailbox).not.toHaveBeenCalled();
+  });
+
+  it("a click between g and its key cancels the chord", () => {
+    const { store } = setup();
+    press({ key: "g" });
+    window.dispatchEvent(new Event("pointerdown"));
+    press({ key: "t" });
+    expect(store.setMailbox).not.toHaveBeenCalled();
   });
 
   it("ArrowDown scrolls the open reader instead of moving the cursor", () => {

@@ -20,7 +20,7 @@ import {
 function reachableCommandTypes(): Set<string> {
   const types = new Set<string>();
   const keys = [
-    ..."jkoseurfmuhczb#/,?!123456789[".split(""),
+    ..."jkoseurfmuhczb#/,?!g123456789[".split(""),
     "Enter",
     "Escape",
     "ArrowUp",
@@ -545,6 +545,7 @@ describe("the cheat sheet", () => {
       "clearFilters",
       "clearSearch",
       "toggleNavigation",
+      "startNavigationChord",
       "moveNavigation",
       "activateNavigation",
       "blurText",
