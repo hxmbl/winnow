@@ -10,6 +10,7 @@ describe("detectCode: finds the code", () => {
     ["four digits after security code", "Security", "Your security code is 5521.", "5521"],
     ["a PIN with a leading zero", "Your one-time PIN", "PIN 0042", "0042"],
     ["alphanumeric after a keyword", "2FA", "Your 2FA code: AB12CD", "AB12CD"],
+    ["four-letter two-digit code right after a keyword", "", "Your verification code is ABCD12.", "ABCD12"],
     ["alphanumeric before a keyword", "Your login code", "Enter K7Q2X9 to log in.", "K7Q2X9"],
     [
       "five-character alphanumeric with words between the keyword and code",
@@ -46,6 +47,8 @@ describe("detectCode: false positives", () => {
     ["a zip code", "Sign-in from a new place", "Signed in near San Francisco, CA 94107."],
     ["a promo code", "Your code", "Use promo code SAVE20 for 20% off."],
     ["a checkout code", "48% off everything", "Use code SPRING48 at checkout. Free shipping on orders over £50."],
+    ["a mixed shopping code nearby", "Deals", "Use code AB12CD at checkout."],
+    ["a prefixed shopping code nearby", "Deals", "Use code VW-123456 at checkout."],
     ["a percentage", "Login streak", "Your login streak beat 2500% of members."],
     ["a login ID", "Your login details", "Your login ID is JSMITH01."],
     ["a reference number", "Verify your booking", "Booking reference 884213. Please verify your details."],

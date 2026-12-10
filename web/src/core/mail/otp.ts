@@ -128,9 +128,6 @@ function plausibleAlnum(text: string, token: string, start: number): boolean {
   const before = text.slice(Math.max(0, start - 32), start);
   if (IDENTIFIER_BEFORE.test(before)) return false;
   if (promotional(text, start)) return false;
-  // "JSMITH01" is a login id; a code is digits interleaved with letters, not a word
-  // with a number stuck on the end.
-  if (/^[A-Za-z]{4,}\d{1,2}$/.test(token)) return false;
   return true;
 }
 
@@ -186,6 +183,20 @@ function keywordNear(text: string, start: number, end: number): boolean {
   return found;
 }
 
+/**
+ * "Use code SPRING48 at checkout": shopping copy introduces a code weakly, with no
+ * stronger verification keyword around it. The adjacent phrase already drops these;
+ * the nearby and prefixed fallbacks have to drop them too, or a marketing code reads
+ * as a sign-in code.
+ */
+function shoppingOnlyWeakCode(text: string, start: number, end: number): boolean {
+  const around = text.slice(Math.max(0, start - 80), Math.min(text.length, end + 80));
+  if (!SHOPPING.test(around)) return false;
+  const window = text.slice(Math.max(0, start - NEAR), Math.min(text.length, end + NEAR));
+  const near = [...window.matchAll(KEYWORD)];
+  return near.length > 0 && near.every((match) => /^codes?$/i.test(match[0]));
+}
+
 function hasKeyword(text: string): boolean {
   KEYWORD.lastIndex = 0;
   const found = KEYWORD.test(text);
@@ -209,6 +220,7 @@ function findIn(text: string, subjectHasKeyword: boolean): string | null {
     if (LABEL_PREFIX.test(candidate.prefix ?? "")) continue;
     if (promotional(text, candidate.start)) continue;
     if (IDENTIFIER_BEFORE.test(text.slice(Math.max(0, candidate.start - 32), candidate.start))) continue;
+    if (shoppingOnlyWeakCode(text, candidate.start, candidate.end)) continue;
     if (
       !adjacentToKeyword(text, candidate.start, candidate.end) &&
       !keywordNear(text, candidate.start, candidate.end) &&
@@ -250,9 +262,12 @@ function findIn(text: string, subjectHasKeyword: boolean): string | null {
     if (!googleCode && !/[A-Z]/.test(token) && !adjacent) continue;
     if (!googleCode && !adjacent) {
       if (!keywordNear(text, start, end) && !subjectHasKeyword) continue;
+      if (shoppingOnlyWeakCode(text, start, end)) continue;
       const digitCount = token.replace(/\D/g, "").length;
       if (!/^[A-Z0-9]{4,10}$/.test(token) || digitCount < 2) continue;
-      if (/^[A-Z]{4,}\d{1,2}$/.test(token)) continue;
+      // "JSMITH01" is a login id; a code is digits interleaved with letters, not a
+      // word with a number stuck on the end. Only the weaker nearby evidence needs this.
+      if (/^[A-Za-z]{4,}\d{1,2}$/.test(token)) continue;
     }
     if (googleCode && !keywordNear(text, start, end)) continue;
     if (googleCode && promotional(text, start)) continue;
