@@ -11,10 +11,14 @@
  *
  *   1. **Adjacent.** The keyword and the code are a phrase: "code is 418 902",
  *      "code: K7Q2X9", "418902 is your verification code", "G-482913". Digits (4–8,
- *      optionally grouped "418 902" / "418-902") and mixed letter-digit codes both count.
- *   2. **Nearby.** A keyword within a short window of a bare 4–8 digit number. Weaker,
- *      so it is also held to every false-positive rule below. Letter codes never get in
- *      on this evidence alone.
+ *      optionally grouped "418 902" / "418-902"), mixed letter-digit codes and
+ *      letter-prefixed codes ("VW - 123456") all count.
+ *   2. **Nearby.** A keyword within a short window of a code-shaped token: a bare
+ *      4–8 digit number, or an uppercase mixed letter-digit code with at least two
+ *      digits. Weaker, so it is also held to every false-positive rule below.
+ *
+ * A letter-prefixed code keeps its prefix and hyphen when copied: the user has to type
+ * "VW-123456", so the digits alone are not the code.
  *
  * And never: dates, times, prices and percentages, phone numbers, years, zip codes, or a
  * number introduced as an order, tracking, invoice, account or reference number.
