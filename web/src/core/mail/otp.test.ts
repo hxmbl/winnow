@@ -21,6 +21,7 @@ describe("detectCode: finds the code", () => {
     ["eight-character alphanumeric near a keyword", "Sign in", "Sign in with AB12CD34 to continue.", "AB12CD34"],
     ["prefixed code with spaces", "Your Ubiquiti verification code", "Your one-time code is VW - 123456. It expires in 10 minutes.", "VW-123456"],
     ["prefixed code without spaces", "", "Verification code: UBNT-482913", "UBNT-482913"],
+    ["an adjacent numeric code beats a nearby prefixed order", "", "Your verification code is 482913. AB-123456 is your order number.", "482913"],
     ["a code label is not a credential prefix", "", "Verification code - 482913", "482913"],
     ["a code label with a leading word is not a prefix", "Verify", "Your verification code - 123456", "123456"],
     ["Google's G- prefix", "G-482913 is your Google verification code", "", "482913"],

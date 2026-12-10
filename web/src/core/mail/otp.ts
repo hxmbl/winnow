@@ -209,29 +209,32 @@ function prepare(text: string): string {
   return text.replace(/\u00a0/g, " ").replace(/[ \t]+/g, " ").slice(0, 4_000);
 }
 
+/**
+ * The prefixed code ("VW-123456") if it survives every false-positive rule, else null.
+ * The prefix and hyphen are kept: the user has to type them.
+ */
+function allowedPrefixed(text: string, candidate: Candidate): string | null {
+  if (LABEL_PREFIX.test(candidate.prefix ?? "")) return null;
+  if (promotional(text, candidate.start)) return null;
+  if (IDENTIFIER_BEFORE.test(text.slice(Math.max(0, candidate.start - 32), candidate.start))) return null;
+  if (shoppingOnlyWeakCode(text, candidate.start, candidate.end)) return null;
+  return candidate.code;
+}
+
 /** The code in one piece of text, or null. */
 function findIn(text: string, subjectHasKeyword: boolean): string | null {
   if (!hasKeyword(text) && !subjectHasKeyword) return null;
   const digits = digitCandidates(text);
 
-  // 1. A prefixed code ("VW - 123456") keeps its prefix and hyphen; the digits alone
-  // are not the code the user has to type.
+  // 1. A prefixed code whose prefix is adjacent to a keyword: "code is VW - 123456".
   for (const candidate of prefixedCandidates(text)) {
-    if (LABEL_PREFIX.test(candidate.prefix ?? "")) continue;
-    if (promotional(text, candidate.start)) continue;
-    if (IDENTIFIER_BEFORE.test(text.slice(Math.max(0, candidate.start - 32), candidate.start))) continue;
-    if (shoppingOnlyWeakCode(text, candidate.start, candidate.end)) continue;
-    if (
-      !adjacentToKeyword(text, candidate.start, candidate.end) &&
-      !keywordNear(text, candidate.start, candidate.end) &&
-      !subjectHasKeyword
-    ) {
-      continue;
-    }
-    return candidate.code;
+    if (!adjacentToKeyword(text, candidate.start, candidate.end)) continue;
+    const code = allowedPrefixed(text, candidate);
+    if (code) return code;
   }
 
-  // 2. A number right next to a keyword.
+  // 2. A number right next to a keyword. It runs before nearby-only prefixed
+  // candidates, so an explicit numeric code beats a prefixed identifier elsewhere.
   for (const candidate of digits) {
     if (!adjacentToKeyword(text, candidate.start, candidate.end)) continue;
     if (promotional(text, candidate.start)) continue;
@@ -247,7 +250,16 @@ function findIn(text: string, subjectHasKeyword: boolean): string | null {
     return candidate.code;
   }
 
-  // 3. A mixed letter-digit code near a keyword. The token must be code-shaped: at
+  // 3. A prefixed code that only has nearby keyword evidence. Deferred so that an
+  // adjacent numeric code above wins first.
+  for (const candidate of prefixedCandidates(text)) {
+    if (adjacentToKeyword(text, candidate.start, candidate.end)) continue;
+    if (!keywordNear(text, candidate.start, candidate.end) && !subjectHasKeyword) continue;
+    const code = allowedPrefixed(text, candidate);
+    if (code) return code;
+  }
+
+  // 4. A mixed letter-digit code near a keyword. The token must be code-shaped: at
   // least two digits and no long all-letter run, so "JSMITH01" and ordinary words do
   // not get in on the weaker nearby evidence.
   for (const match of text.matchAll(ALNUM)) {
@@ -274,7 +286,7 @@ function findIn(text: string, subjectHasKeyword: boolean): string | null {
     return token;
   }
 
-  // 4. A plausible bare number with a keyword close by.
+  // 5. A plausible bare number with a keyword close by.
   for (const candidate of digits) {
     if (candidate.grouped) {
       if (looksLikePhone(text, candidate.start, candidate.end)) continue;
