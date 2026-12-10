@@ -76,7 +76,7 @@ export function useKeyboard(context: KeyboardContext): void {
   const closeComposerRef = useRef(closeComposer);
   closeComposerRef.current = closeComposer;
   const extendAnchorRef = useRef<number | null>(null);
-  const navigationChordRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const navigationChordRef = useRef<number | null>(null);
 
   /** The element last pressed, for ⌘A to find the region the user is working in. */
   const lastPressRef = useRef<Element | null>(null);
