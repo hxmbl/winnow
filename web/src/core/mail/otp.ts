@@ -11,10 +11,14 @@
  *
  *   1. **Adjacent.** The keyword and the code are a phrase: "code is 418 902",
  *      "code: K7Q2X9", "418902 is your verification code", "G-482913". Digits (4–8,
- *      optionally grouped "418 902" / "418-902") and mixed letter-digit codes both count.
- *   2. **Nearby.** A keyword within a short window of a bare 4–8 digit number. Weaker,
- *      so it is also held to every false-positive rule below. Letter codes never get in
- *      on this evidence alone.
+ *      optionally grouped "418 902" / "418-902"), mixed letter-digit codes and
+ *      letter-prefixed codes ("VW - 123456") all count.
+ *   2. **Nearby.** A keyword within a short window of a code-shaped token: a bare
+ *      4–8 digit number, or an uppercase mixed letter-digit code with at least two
+ *      digits. Weaker, so it is also held to every false-positive rule below.
+ *
+ * A letter-prefixed code keeps its prefix and hyphen when copied: the user has to type
+ * "VW-123456", so the digits alone are not the code.
  *
  * And never: dates, times, prices and percentages, phone numbers, years, zip codes, or a
  * number introduced as an order, tracking, invoice, account or reference number.
@@ -26,18 +30,32 @@ const KEYWORD =
 
 /** A number introduced as one of these is an identifier, not a code. */
 const IDENTIFIER_BEFORE =
-  /(?:order|tracking|track|invoice|receipt|reference|ref|account|acct|case|ticket|booking|reservation|flight|seat|gate|room|phone|tel|mobile|call|fax|zip|postcode|postal|po box|customer|member|policy|serial|model|item|sku|parcel|shipment|package|transaction|id)\s*(?:number|no\.?|num|#|id)?\s*(?:is|was)?\s*[:#]?\s*$/i;
+  /(?:order|tracking|track|invoice|receipt|reference|ref|account|acct|case|ticket|booking|reservation|flight|seat|gate|room|phone|tel|mobile|call|fax|zip|postcode|postal|po box|customer|member|policy|serial|model|item|sku|parcel|shipment|package|transaction|id)\s*(?:number|no\.?|num|#|id)?\s*(?:is|was)?\s*[:#–—-]?\s*$/i;
 
 /** Digits, alone or grouped as two halves: "418902", "418 902", "418-902". */
 const DIGITS = /(?<![\w.,$£€¥/:-])(\d{3,4})[ -](\d{3,4})(?![\w%/:-]|[.,]\d)|(?<![\w.,$£€¥/:#-])(\d{4,8})(?![\w%/:-]|[.,]\d)/g;
 
 /** A mixed letter-digit token, 4–10 characters, optionally Google's "G-" prefix. */
-const ALNUM = /(?<![\w-])(?:G-)?([A-Z0-9]{4,10})(?![\w-])/g;
+const ALNUM = /(?<![\w-])(?:G-)?([A-Za-z0-9]{4,10})(?![\w-])/g;
+
+/**
+ * A lettered prefix, a dash (with optional spaces), then 6–8 digits: "VW - 123456".
+ * The prefix and dash are part of the code the user has to type, so they are kept.
+ */
+const PREFIXED = /(?<![\w-])([A-Za-z]{2,12})[ \t]*[-–—][ \t]*(\d{6,8})(?![\w-])/g;
+
+/**
+ * A "prefix" that is really the sentence's label ("Verification code - 482913") or an
+ * identifier ("Order-98765432"), not a credential prefix. Those fall through to the
+ * numeric pass so the digits alone are copied, or not copied at all.
+ */
+const LABEL_PREFIX =
+  /^(?:(?:codes?|otp|one|time|passcodes?|pass|pins?|verification|verify|verifying|security|sign|signin|login|log|2fa|two|factor|step|authenticat\w*|confirmation|access|is|was|are|the|your|here|below|number|no|num|id|order|tracking|track|invoice|receipt|reference|ref|account|acct|case|ticket|booking|reservation|flight|seat|gate|room|phone|tel|mobile|call|fax|zip|postcode|postal|customer|member|policy|serial|model|item|sku|parcel|shipment|package|transaction)(?:number|no|num|id)?)$/i;
 
 /** The longest gap allowed between a keyword and a code in the "nearby" case. */
 const NEAR = 60;
 
-type Candidate = { code: string; start: number; end: number; grouped: boolean };
+type Candidate = { code: string; start: number; end: number; grouped: boolean; prefix?: string };
 
 function digitCandidates(text: string): Candidate[] {
   const out: Candidate[] = [];
@@ -51,6 +69,22 @@ function digitCandidates(text: string): Candidate[] {
     } else if (match[3]) {
       out.push({ code: match[3], start, end, grouped: false });
     }
+  }
+  return out;
+}
+
+/** Prefixed codes as displayed, normalised to one hyphen with no spaces around it. */
+function prefixedCandidates(text: string): Candidate[] {
+  const out: Candidate[] = [];
+  for (const match of text.matchAll(PREFIXED)) {
+    const start = match.index ?? 0;
+    out.push({
+      code: `${match[1]}-${match[2]}`,
+      start,
+      end: start + match[0].length,
+      grouped: false,
+      prefix: match[1]!,
+    });
   }
   return out;
 }
@@ -85,6 +119,15 @@ function plausibleNumber(text: string, candidate: Candidate): boolean {
   // An order, tracking, account, phone… number.
   if (IDENTIFIER_BEFORE.test(before)) return false;
   if (looksLikePhone(text, start, end)) return false;
+  return true;
+}
+
+/** Mixed letter-digit codes have to pass the same identifier tests as bare numbers. */
+function plausibleAlnum(text: string, token: string, start: number): boolean {
+  if (!/\d/.test(token) || !/[A-Za-z]/.test(token)) return false;
+  const before = text.slice(Math.max(0, start - 32), start);
+  if (IDENTIFIER_BEFORE.test(before)) return false;
+  if (promotional(text, start)) return false;
   return true;
 }
 
@@ -140,6 +183,20 @@ function keywordNear(text: string, start: number, end: number): boolean {
   return found;
 }
 
+/**
+ * "Use code SPRING48 at checkout": shopping copy introduces a code weakly, with no
+ * stronger verification keyword around it. The adjacent phrase already drops these;
+ * the nearby and prefixed fallbacks have to drop them too, or a marketing code reads
+ * as a sign-in code.
+ */
+function shoppingOnlyWeakCode(text: string, start: number, end: number): boolean {
+  const around = text.slice(Math.max(0, start - 80), Math.min(text.length, end + 80));
+  if (!SHOPPING.test(around)) return false;
+  const window = text.slice(Math.max(0, start - NEAR), Math.min(text.length, end + NEAR));
+  const near = [...window.matchAll(KEYWORD)];
+  return near.length > 0 && near.every((match) => /^codes?$/i.test(match[0]));
+}
+
 function hasKeyword(text: string): boolean {
   KEYWORD.lastIndex = 0;
   const found = KEYWORD.test(text);
@@ -152,12 +209,70 @@ function prepare(text: string): string {
   return text.replace(/\u00a0/g, " ").replace(/[ \t]+/g, " ").slice(0, 4_000);
 }
 
+/**
+ * The prefixed code ("VW-123456") if it survives every false-positive rule, else null.
+ * The prefix and hyphen are kept: the user has to type them.
+ */
+function allowedPrefixed(text: string, candidate: Candidate): string | null {
+  if (LABEL_PREFIX.test(candidate.prefix ?? "")) return null;
+  // "Use promo - 123456": the promotional label can be the matched prefix itself.
+  if (PROMO_BEFORE.test(candidate.prefix ?? "")) return null;
+  if (promotional(text, candidate.start)) return null;
+  if (IDENTIFIER_BEFORE.test(text.slice(Math.max(0, candidate.start - 32), candidate.start))) return null;
+  if (shoppingOnlyWeakCode(text, candidate.start, candidate.end)) return null;
+  return candidate.code;
+}
+
+/**
+ * A mixed letter-digit code near a keyword, or null. The token must be code-shaped: at
+ * least two digits and no long all-letter run, so "JSMITH01" and ordinary words do not
+ * get in on the weaker nearby evidence. `adjacentOnly` limits it to tokens that sit in
+ * a phrase with the keyword; Google's "G-" codes still need no promotional context.
+ */
+function alnumCode(
+  text: string,
+  match: RegExpMatchArray,
+  subjectHasKeyword: boolean,
+  adjacentOnly: boolean,
+): string | null {
+  const token = match[1]!;
+  // "2FA" is a keyword, not a code; a lone ordinal or time like "4TH"/"10AM" isn't one.
+  if (/^\d+(?:ST|ND|RD|TH|FA|AM|PM)$/i.test(token)) return null;
+  const googleCode = match[0].startsWith("G-") && /^\d{4,8}$/.test(token);
+  if (!googleCode && !plausibleAlnum(text, token, match.index ?? 0)) return null;
+  const start = match.index ?? 0;
+  const end = start + match[0].length;
+  const adjacent = adjacentToKeyword(text, start, end);
+  if (adjacentOnly && !adjacent) return null;
+  if (!googleCode && !/[A-Z]/.test(token) && !adjacent) return null;
+  if (!googleCode && !adjacent) {
+    if (!keywordNear(text, start, end) && !subjectHasKeyword) return null;
+    if (shoppingOnlyWeakCode(text, start, end)) return null;
+    const digitCount = token.replace(/\D/g, "").length;
+    if (!/^[A-Z0-9]{4,10}$/.test(token) || digitCount < 2) return null;
+    // "JSMITH01" is a login id; a code is digits interleaved with letters, not a
+    // word with a number stuck on the end. Only the weaker nearby evidence needs this.
+    if (/^[A-Za-z]{4,}\d{1,2}$/.test(token)) return null;
+  }
+  if (googleCode && !keywordNear(text, start, end)) return null;
+  if (googleCode && promotional(text, start)) return null;
+  return token;
+}
+
 /** The code in one piece of text, or null. */
 function findIn(text: string, subjectHasKeyword: boolean): string | null {
   if (!hasKeyword(text) && !subjectHasKeyword) return null;
   const digits = digitCandidates(text);
 
-  // 1. A number right next to a keyword.
+  // 1. A prefixed code whose prefix is adjacent to a keyword: "code is VW - 123456".
+  for (const candidate of prefixedCandidates(text)) {
+    if (!adjacentToKeyword(text, candidate.start, candidate.end)) continue;
+    const code = allowedPrefixed(text, candidate);
+    if (code) return code;
+  }
+
+  // 2. A number right next to a keyword. It runs before nearby-only prefixed
+  // candidates, so an explicit numeric code beats a prefixed identifier elsewhere.
   for (const candidate of digits) {
     if (!adjacentToKeyword(text, candidate.start, candidate.end)) continue;
     if (promotional(text, candidate.start)) continue;
@@ -173,24 +288,29 @@ function findIn(text: string, subjectHasKeyword: boolean): string | null {
     return candidate.code;
   }
 
-  // 2. A mixed letter-digit code right next to a keyword.
+  // 3. A mixed letter-digit code right next to a keyword: "code is K7Q2X9". Like the
+  // adjacent number above, it beats a prefixed token that only has nearby evidence.
   for (const match of text.matchAll(ALNUM)) {
-    const token = match[1]!;
-    if (!/\d/.test(token) || !/[A-Z]/.test(token)) {
-      // Google's "G-482913" is the one prefixed all-digit form.
-      if (!(match[0].startsWith("G-") && /^\d{4,8}$/.test(token))) continue;
-    }
-    const start = match.index ?? 0;
-    const end = start + match[0].length;
-    if (promotional(text, start)) continue;
-    if (!adjacentToKeyword(text, start, end) && !match[0].startsWith("G-")) continue;
-    if (match[0].startsWith("G-") && !keywordNear(text, start, end)) continue;
-    // "2FA" is a keyword, not a code; a lone ordinal like "4TH" is not a code either.
-    if (/^\d+(?:ST|ND|RD|TH|FA|AM|PM)$/.test(token)) continue;
-    return token;
+    const code = alnumCode(text, match, subjectHasKeyword, true);
+    if (code) return code;
   }
 
-  // 3. A plausible bare number with a keyword close by.
+  // 4. A prefixed code that only has nearby keyword evidence. Deferred so that an
+  // adjacent numeric or mixed code above wins first.
+  for (const candidate of prefixedCandidates(text)) {
+    if (adjacentToKeyword(text, candidate.start, candidate.end)) continue;
+    if (!keywordNear(text, candidate.start, candidate.end) && !subjectHasKeyword) continue;
+    const code = allowedPrefixed(text, candidate);
+    if (code) return code;
+  }
+
+  // 4b. A mixed letter-digit code (or Google's "G-123456") with only nearby evidence.
+  for (const match of text.matchAll(ALNUM)) {
+    const code = alnumCode(text, match, subjectHasKeyword, false);
+    if (code) return code;
+  }
+
+  // 5. A plausible bare number with a keyword close by.
   for (const candidate of digits) {
     if (candidate.grouped) {
       if (looksLikePhone(text, candidate.start, candidate.end)) continue;
