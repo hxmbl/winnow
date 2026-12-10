@@ -35,10 +35,10 @@ const DIGITS = /(?<![\w.,$£€¥/:-])(\d{3,4})[ -](\d{3,4})(?![\w%/:-]|[.,]\d)|
 const ALNUM = /(?<![\w-])(?:G-)?([A-Za-z0-9]{4,10})(?![\w-])/g;
 
 /**
- * A lettered prefix, a dash (with optional spaces), then 5–8 digits: "VW - 123456".
+ * A lettered prefix, a dash (with optional spaces), then 6–8 digits: "VW - 123456".
  * The prefix and dash are part of the code the user has to type, so they are kept.
  */
-const PREFIXED = /(?<![\w-])([A-Za-z]{2,12})[ \t]*[-–—][ \t]*(\d{5,8})(?![\w-])/g;
+const PREFIXED = /(?<![\w-])([A-Za-z]{2,12})[ \t]*[-–—][ \t]*(\d{6,8})(?![\w-])/g;
 
 /** The longest gap allowed between a keyword and a code in the "nearby" case. */
 const NEAR = 60;
@@ -230,8 +230,8 @@ function findIn(text: string, subjectHasKeyword: boolean): string | null {
     if (!googleCode && !plausibleAlnum(text, token, match.index ?? 0)) continue;
     const start = match.index ?? 0;
     const end = start + match[0].length;
-    if (!googleCode && !/[A-Z]/.test(token) && !adjacentToKeyword(text, start, end)) continue;
     const adjacent = adjacentToKeyword(text, start, end);
+    if (!googleCode && !/[A-Z]/.test(token) && !adjacent) continue;
     if (!googleCode && !adjacent) {
       if (!keywordNear(text, start, end) && !subjectHasKeyword) continue;
       const digitCount = token.replace(/\D/g, "").length;
