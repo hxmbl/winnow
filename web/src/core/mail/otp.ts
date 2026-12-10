@@ -215,10 +215,49 @@ function prepare(text: string): string {
  */
 function allowedPrefixed(text: string, candidate: Candidate): string | null {
   if (LABEL_PREFIX.test(candidate.prefix ?? "")) return null;
+  // "Use promo - 123456": the promotional label can be the matched prefix itself.
+  if (PROMO_BEFORE.test(candidate.prefix ?? "")) return null;
   if (promotional(text, candidate.start)) return null;
   if (IDENTIFIER_BEFORE.test(text.slice(Math.max(0, candidate.start - 32), candidate.start))) return null;
   if (shoppingOnlyWeakCode(text, candidate.start, candidate.end)) return null;
   return candidate.code;
+}
+
+/**
+ * A mixed letter-digit code near a keyword, or null. The token must be code-shaped: at
+ * least two digits and no long all-letter run, so "JSMITH01" and ordinary words do not
+ * get in on the weaker nearby evidence. `adjacentOnly` limits it to tokens that sit in
+ * a phrase with the keyword (Google's "G-" codes never count as adjacent here).
+ */
+function alnumCode(
+  text: string,
+  match: RegExpMatchArray,
+  subjectHasKeyword: boolean,
+  adjacentOnly: boolean,
+): string | null {
+  const token = match[1]!;
+  // "2FA" is a keyword, not a code; a lone ordinal or time like "4TH"/"10AM" isn't one.
+  if (/^\d+(?:ST|ND|RD|TH|FA|AM|PM)$/i.test(token)) return null;
+  const googleCode = match[0].startsWith("G-") && /^\d{4,8}$/.test(token);
+  if (!googleCode && !plausibleAlnum(text, token, match.index ?? 0)) return null;
+  const start = match.index ?? 0;
+  const end = start + match[0].length;
+  const adjacent = !googleCode && adjacentToKeyword(text, start, end);
+  if (adjacentOnly) return adjacent ? token : null;
+  if (adjacent) return token;
+  if (!googleCode && !/[A-Z]/.test(token)) return null;
+  if (!googleCode) {
+    if (!keywordNear(text, start, end) && !subjectHasKeyword) return null;
+    if (shoppingOnlyWeakCode(text, start, end)) return null;
+    const digitCount = token.replace(/\D/g, "").length;
+    if (!/^[A-Z0-9]{4,10}$/.test(token) || digitCount < 2) return null;
+    // "JSMITH01" is a login id; a code is digits interleaved with letters, not a
+    // word with a number stuck on the end. Only the weaker nearby evidence needs this.
+    if (/^[A-Za-z]{4,}\d{1,2}$/.test(token)) return null;
+  }
+  if (googleCode && !keywordNear(text, start, end)) return null;
+  if (googleCode && promotional(text, start)) return null;
+  return token;
 }
 
 /** The code in one piece of text, or null. */
@@ -250,8 +289,15 @@ function findIn(text: string, subjectHasKeyword: boolean): string | null {
     return candidate.code;
   }
 
-  // 3. A prefixed code that only has nearby keyword evidence. Deferred so that an
-  // adjacent numeric code above wins first.
+  // 3. A mixed letter-digit code right next to a keyword: "code is K7Q2X9". Like the
+  // adjacent number above, it beats a prefixed token that only has nearby evidence.
+  for (const match of text.matchAll(ALNUM)) {
+    const code = alnumCode(text, match, subjectHasKeyword, true);
+    if (code) return code;
+  }
+
+  // 4. A prefixed code that only has nearby keyword evidence. Deferred so that an
+  // adjacent numeric or mixed code above wins first.
   for (const candidate of prefixedCandidates(text)) {
     if (adjacentToKeyword(text, candidate.start, candidate.end)) continue;
     if (!keywordNear(text, candidate.start, candidate.end) && !subjectHasKeyword) continue;
@@ -259,31 +305,10 @@ function findIn(text: string, subjectHasKeyword: boolean): string | null {
     if (code) return code;
   }
 
-  // 4. A mixed letter-digit code near a keyword. The token must be code-shaped: at
-  // least two digits and no long all-letter run, so "JSMITH01" and ordinary words do
-  // not get in on the weaker nearby evidence.
+  // 4b. A mixed letter-digit code (or Google's "G-123456") with only nearby evidence.
   for (const match of text.matchAll(ALNUM)) {
-    const token = match[1]!;
-    // "2FA" is a keyword, not a code; a lone ordinal or time like "4TH"/"10AM" isn't one.
-    if (/^\d+(?:ST|ND|RD|TH|FA|AM|PM)$/i.test(token)) continue;
-    const googleCode = match[0].startsWith("G-") && /^\d{4,8}$/.test(token);
-    if (!googleCode && !plausibleAlnum(text, token, match.index ?? 0)) continue;
-    const start = match.index ?? 0;
-    const end = start + match[0].length;
-    const adjacent = adjacentToKeyword(text, start, end);
-    if (!googleCode && !/[A-Z]/.test(token) && !adjacent) continue;
-    if (!googleCode && !adjacent) {
-      if (!keywordNear(text, start, end) && !subjectHasKeyword) continue;
-      if (shoppingOnlyWeakCode(text, start, end)) continue;
-      const digitCount = token.replace(/\D/g, "").length;
-      if (!/^[A-Z0-9]{4,10}$/.test(token) || digitCount < 2) continue;
-      // "JSMITH01" is a login id; a code is digits interleaved with letters, not a
-      // word with a number stuck on the end. Only the weaker nearby evidence needs this.
-      if (/^[A-Za-z]{4,}\d{1,2}$/.test(token)) continue;
-    }
-    if (googleCode && !keywordNear(text, start, end)) continue;
-    if (googleCode && promotional(text, start)) continue;
-    return token;
+    const code = alnumCode(text, match, subjectHasKeyword, false);
+    if (code) return code;
   }
 
   // 5. A plausible bare number with a keyword close by.
