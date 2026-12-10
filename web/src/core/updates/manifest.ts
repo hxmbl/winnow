@@ -106,8 +106,20 @@ function hasValidCalendarDay(value: string): boolean {
   return day <= daysInMonth[month - 1];
 }
 
+/** Hours 00–23, minutes 00–59, seconds 00–60 (leap second), offset within ±23:59. */
+function hasValidClock(value: string): boolean {
+  const match = value.match(/T(\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(?:Z|[+-](\d{2}):(\d{2}))$/);
+  if (!match) return false;
+  const [hour, minute, second] = [Number(match[1]), Number(match[2]), Number(match[3])];
+  if (hour > 23 || minute > 59 || second > 60) return false;
+  if (match[4] !== undefined && (Number(match[4]) > 23 || Number(match[5]) > 59)) return false;
+  return true;
+}
+
 function isValidRfc3339(value: string): boolean {
-  if (!RFC3339.test(value) || !hasValidCalendarDay(value)) return false;
+  // Date.parse normalises some out-of-range fields (e.g. 24:00 → next day), so the
+  // calendar day and clock are checked explicitly.
+  if (!RFC3339.test(value) || !hasValidCalendarDay(value) || !hasValidClock(value)) return false;
   return !Number.isNaN(Date.parse(value));
 }
 

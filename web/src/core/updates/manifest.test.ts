@@ -96,6 +96,14 @@ describe("latest.json", () => {
     expect(updaterManifestErrors({ ...manifest, pub_date: "2026-02-28T18:00:00Z" })).not.toContain(
       "schema: `pub_date` must be an RFC 3339 timestamp",
     );
+    for (const bad of ["2026-02-28T24:00:00Z", "2026-02-28T23:60:00Z", "2026-02-28T12:00:00+24:00"]) {
+      expect(updaterManifestErrors({ ...manifest, pub_date: bad })).toContain(
+        "schema: `pub_date` must be an RFC 3339 timestamp",
+      );
+    }
+    expect(updaterManifestErrors({ ...manifest, pub_date: "2026-02-28T23:59:59Z" })).not.toContain(
+      "schema: `pub_date` must be an RFC 3339 timestamp",
+    );
     expect(
       updaterManifestErrors({ ...manifest, platforms: { ...manifest.platforms, [key]: { ...platform, signature: " " } } }),
     ).toContain(`platform ${key}: \`signature\` is missing or empty`);
