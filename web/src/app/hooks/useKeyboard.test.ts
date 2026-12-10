@@ -344,6 +344,22 @@ describe("useKeyboard", () => {
     expect(store.setOverlay).toHaveBeenLastCalledWith("settings");
   });
 
+  it("routes Winnow's g chords to mailboxes and Settings", () => {
+    const { store } = setup();
+    press({ key: "g" });
+    press({ key: "i" });
+    expect(store.setMailbox).toHaveBeenLastCalledWith("inbox");
+    press({ key: "g" });
+    press({ key: "a" });
+    expect(store.setMailbox).toHaveBeenLastCalledWith("archive");
+    press({ key: "g" });
+    press({ key: "s" });
+    expect(store.setOverlay).toHaveBeenLastCalledWith("settings");
+    press({ key: "g" });
+    press({ key: "t" });
+    expect(store.setMailbox).toHaveBeenLastCalledWith("trash");
+  });
+
   it("ArrowDown scrolls the open reader instead of moving the cursor", () => {
     const setScrollStep = vi.fn();
     setup(makeSnapshot({ view: viewer(42) }), makeStore(), { setScrollStep });

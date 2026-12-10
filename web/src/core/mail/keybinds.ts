@@ -46,6 +46,7 @@ export type Command =
   | { type: "clearFilters" }
   | { type: "clearSearch" }
   | { type: "toggleNavigation" }
+  | { type: "startNavigationChord" }
   | { type: "moveNavigation"; delta: number }
   | { type: "activateNavigation" }
   | { type: "blurText" }
@@ -423,6 +424,12 @@ export const BINDINGS: readonly Binding[] = [
     matches: { keys: ["!", "&", "1"] },
     when: ({ key, event }) => key !== "1" || event.shiftKey === true,
     command: { type: "toggleNavigation" },
+  },
+  {
+    keys: "g …",
+    help: "Go to Inbox, Archive, Settings, or Trash",
+    matches: { keys: ["g"] },
+    command: { type: "startNavigationChord" },
   },
   {
     keys: "?",

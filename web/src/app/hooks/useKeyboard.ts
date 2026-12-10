@@ -76,6 +76,7 @@ export function useKeyboard(context: KeyboardContext): void {
   const closeComposerRef = useRef(closeComposer);
   closeComposerRef.current = closeComposer;
   const extendAnchorRef = useRef<number | null>(null);
+  const navigationChordRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   /** The element last pressed, for ⌘A to find the region the user is working in. */
   const lastPressRef = useRef<Element | null>(null);
@@ -214,6 +215,21 @@ export function useKeyboard(context: KeyboardContext): void {
         code: event.code,
       });
 
+      // Winnow's compact mailbox grammar: g then i/a/s/t. Keep the chord local to
+      // this listener so a partial chord never leaks into a text field or modal.
+      if (navigationChordRef.current !== null) {
+        window.clearTimeout(navigationChordRef.current);
+        navigationChordRef.current = null;
+        const destination = ({ i: "inbox", a: "archive", s: "settings", t: "trash" } as const)[event.key as "i" | "a" | "s" | "t"];
+        if (destination) {
+          event.preventDefault();
+          if (destination === "settings") s.setOverlay("settings");
+          else if (destination === "archive") s.setMailbox("archive");
+          else s.setMailbox(destination);
+          return;
+        }
+      }
+
       if (!command) {
         // An unbound key is swallowed outside a text field, so the OS does not
         // beep. This app is keyboard-first and a beep reads as broken. `Tab` is
@@ -244,6 +260,11 @@ export function useKeyboard(context: KeyboardContext): void {
       }
 
       switch (command.type) {
+        case "startNavigationChord":
+          navigationChordRef.current = window.setTimeout(() => {
+            navigationChordRef.current = null;
+          }, 1000);
+          break;
         case "moveSelection":
           extendAnchorRef.current = null;
           if (selectionRef.current.size > 0) setSelection(EMPTY_SELECTION);
