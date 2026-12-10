@@ -32,7 +32,13 @@ const IDENTIFIER_BEFORE =
 const DIGITS = /(?<![\w.,$£€¥/:-])(\d{3,4})[ -](\d{3,4})(?![\w%/:-]|[.,]\d)|(?<![\w.,$£€¥/:#-])(\d{4,8})(?![\w%/:-]|[.,]\d)/g;
 
 /** A mixed letter-digit token, 4–10 characters, optionally Google's "G-" prefix. */
-const ALNUM = /(?<![\w-])(?:G-)?([A-Z0-9]{4,10})(?![\w-])/g;
+const ALNUM = /(?<![\w-])(?:G-)?([A-Za-z0-9]{4,10})(?![\w-])/g;
+
+/**
+ * A lettered prefix, a dash (with optional spaces), then 5–8 digits: "VW - 123456".
+ * The prefix and dash are part of the code the user has to type, so they are kept.
+ */
+const PREFIXED = /(?<![\w-])([A-Za-z]{2,12})[ \t]*[-–—][ \t]*(\d{5,8})(?![\w-])/g;
 
 /** The longest gap allowed between a keyword and a code in the "nearby" case. */
 const NEAR = 60;
@@ -51,6 +57,21 @@ function digitCandidates(text: string): Candidate[] {
     } else if (match[3]) {
       out.push({ code: match[3], start, end, grouped: false });
     }
+  }
+  return out;
+}
+
+/** Prefixed codes as displayed, normalised to one hyphen with no spaces around it. */
+function prefixedCandidates(text: string): Candidate[] {
+  const out: Candidate[] = [];
+  for (const match of text.matchAll(PREFIXED)) {
+    const start = match.index ?? 0;
+    out.push({
+      code: `${match[1]}-${match[2]}`,
+      start,
+      end: start + match[0].length,
+      grouped: false,
+    });
   }
   return out;
 }
@@ -85,6 +106,18 @@ function plausibleNumber(text: string, candidate: Candidate): boolean {
   // An order, tracking, account, phone… number.
   if (IDENTIFIER_BEFORE.test(before)) return false;
   if (looksLikePhone(text, start, end)) return false;
+  return true;
+}
+
+/** Mixed letter-digit codes have to pass the same identifier tests as bare numbers. */
+function plausibleAlnum(text: string, token: string, start: number): boolean {
+  if (!/\d/.test(token) || !/[A-Za-z]/.test(token)) return false;
+  const before = text.slice(Math.max(0, start - 32), start);
+  if (IDENTIFIER_BEFORE.test(before)) return false;
+  if (promotional(text, start)) return false;
+  // "JSMITH01" is a login id; a code is digits interleaved with letters, not a word
+  // with a number stuck on the end.
+  if (/^[A-Za-z]{4,}\d{1,2}$/.test(token)) return false;
   return true;
 }
 
@@ -157,7 +190,22 @@ function findIn(text: string, subjectHasKeyword: boolean): string | null {
   if (!hasKeyword(text) && !subjectHasKeyword) return null;
   const digits = digitCandidates(text);
 
-  // 1. A number right next to a keyword.
+  // 1. A prefixed code ("VW - 123456") keeps its prefix and hyphen; the digits alone
+  // are not the code the user has to type.
+  for (const candidate of prefixedCandidates(text)) {
+    if (promotional(text, candidate.start)) continue;
+    if (IDENTIFIER_BEFORE.test(text.slice(Math.max(0, candidate.start - 32), candidate.start))) continue;
+    if (
+      !adjacentToKeyword(text, candidate.start, candidate.end) &&
+      !keywordNear(text, candidate.start, candidate.end) &&
+      !subjectHasKeyword
+    ) {
+      continue;
+    }
+    return candidate.code;
+  }
+
+  // 2. A number right next to a keyword.
   for (const candidate of digits) {
     if (!adjacentToKeyword(text, candidate.start, candidate.end)) continue;
     if (promotional(text, candidate.start)) continue;
@@ -173,24 +221,29 @@ function findIn(text: string, subjectHasKeyword: boolean): string | null {
     return candidate.code;
   }
 
-  // 2. A mixed letter-digit code right next to a keyword.
+  // 3. A mixed letter-digit code near a keyword. The token must be code-shaped: at
+  // least two digits and no long all-letter run, so "JSMITH01" and ordinary words do
+  // not get in on the weaker nearby evidence.
   for (const match of text.matchAll(ALNUM)) {
     const token = match[1]!;
-    if (!/\d/.test(token) || !/[A-Z]/.test(token)) {
-      // Google's "G-482913" is the one prefixed all-digit form.
-      if (!(match[0].startsWith("G-") && /^\d{4,8}$/.test(token))) continue;
-    }
+    const googleCode = match[0].startsWith("G-") && /^\d{4,8}$/.test(token);
+    if (!googleCode && !plausibleAlnum(text, token, match.index ?? 0)) continue;
     const start = match.index ?? 0;
     const end = start + match[0].length;
-    if (promotional(text, start)) continue;
-    if (!adjacentToKeyword(text, start, end) && !match[0].startsWith("G-")) continue;
-    if (match[0].startsWith("G-") && !keywordNear(text, start, end)) continue;
-    // "2FA" is a keyword, not a code; a lone ordinal like "4TH" is not a code either.
-    if (/^\d+(?:ST|ND|RD|TH|FA|AM|PM)$/.test(token)) continue;
+    if (!googleCode && !/[A-Z]/.test(token) && !adjacentToKeyword(text, start, end)) continue;
+    const adjacent = adjacentToKeyword(text, start, end);
+    if (!googleCode && !adjacent) {
+      if (!keywordNear(text, start, end) && !subjectHasKeyword) continue;
+      const digitCount = token.replace(/\D/g, "").length;
+      if (!/^[A-Z0-9]{4,10}$/.test(token) || digitCount < 2) continue;
+      if (/^[A-Z]{4,}\d{1,2}$/.test(token)) continue;
+    }
+    if (googleCode && !keywordNear(text, start, end)) continue;
+    if (googleCode && promotional(text, start)) continue;
     return token;
   }
 
-  // 3. A plausible bare number with a keyword close by.
+  // 4. A plausible bare number with a keyword close by.
   for (const candidate of digits) {
     if (candidate.grouped) {
       if (looksLikePhone(text, candidate.start, candidate.end)) continue;

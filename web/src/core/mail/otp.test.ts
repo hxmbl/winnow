@@ -11,6 +11,15 @@ describe("detectCode: finds the code", () => {
     ["a PIN with a leading zero", "Your one-time PIN", "PIN 0042", "0042"],
     ["alphanumeric after a keyword", "2FA", "Your 2FA code: AB12CD", "AB12CD"],
     ["alphanumeric before a keyword", "Your login code", "Enter K7Q2X9 to log in.", "K7Q2X9"],
+    [
+      "five-character alphanumeric with words between the keyword and code",
+      "Confirm your email",
+      "Your confirmation code for the help form is H7K2M.",
+      "H7K2M",
+    ],
+    ["eight-character alphanumeric near a keyword", "Sign in", "Sign in with AB12CD34 to continue.", "AB12CD34"],
+    ["prefixed code with spaces", "Your Ubiquiti verification code", "Your one-time code is VW - 123456. It expires in 10 minutes.", "VW-123456"],
+    ["prefixed code without spaces", "", "Verification code: UBNT-482913", "UBNT-482913"],
     ["Google's G- prefix", "G-482913 is your Google verification code", "", "482913"],
     ["a year-like code right after 'passcode is'", "", "Your passcode is 2048", "2048"],
     ["the snippet only, with a nearby keyword", "Sign in to Acme", "Hi! 734021 Use this to finish signing in.", "734021"],
@@ -38,6 +47,7 @@ describe("detectCode: false positives", () => {
     ["a percentage", "Login streak", "Your login streak beat 2500% of members."],
     ["a login ID", "Your login details", "Your login ID is JSMITH01."],
     ["a reference number", "Verify your booking", "Booking reference 884213. Please verify your details."],
+    ["an alphanumeric invoice next to a verification notice", "Verification", "Your invoice AB12CD34 is ready. Please verify your email."],
   ];
   for (const [name, subject, text] of cases) {
     it(name, () => expect(detectCode(subject, text)).toBeNull());
@@ -50,6 +60,8 @@ describe("formatCode", () => {
     expect(formatCode("41890211")).toBe("4189 0211");
     expect(formatCode("7741")).toBe("7741");
     expect(formatCode("AB12CD")).toBe("AB12CD");
+    expect(formatCode("VW-123456")).toBe("VW-123456");
+    expect(formatCode("UBNT-482913")).toBe("UBNT-482913");
   });
 });
 
