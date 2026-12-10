@@ -23,6 +23,10 @@ adds. See `native/README.md`, "Cutting a release".
 - A large mailbox feels quicker: the filter rail is counted in one pass instead of two, mailbox unread counts in one pass instead of six, and search no longer rebuilds its index when you move between conversations (STRM-844, STRM-845, STRM-846).
 - Updated rustls to 0.23.48, the Tauri dialog, fs and window-state plugins, tauri-build, sha2, the Windows bindings (0.101) and the Android keyring store (2.0), the Kotlin Gradle plugin (2.5.0), the Tauri JS API, Vite, Playwright, Oxlint and Lucide icons.
 
+### Fixed
+
+- Release publishing now fails closed when updater targets, signatures, schema, or release assets are incomplete; reduced-platform updater releases require explicit configuration and are shown as reduced support (STRM-775).
+
 ### Security
 
 - Updated serde_json to 1.0.157 for RUSTSEC-2026-0649 and RUSTSEC-2026-0650.
