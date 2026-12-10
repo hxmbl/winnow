@@ -372,6 +372,21 @@ describe("useKeyboard", () => {
     expect(event.defaultPrevented).toBe(false);
   });
 
+  it("handles Escape normally after abandoning a g chord in Search", () => {
+    const search = document.createElement("input");
+    document.body.append(search);
+    const { store } = setup(makeSnapshot({ searchQuery: "migration" }), makeStore(), {
+      searchRef: { current: search },
+    });
+    press({ key: "g" });
+    search.focus();
+    const event = press({ key: "Escape" }, search);
+    expect(store.setMailbox).not.toHaveBeenCalled();
+    expect(store.setSearchQuery).toHaveBeenCalledWith("");
+    expect(event.defaultPrevented).toBe(true);
+    search.remove();
+  });
+
   it("ArrowDown scrolls the open reader instead of moving the cursor", () => {
     const setScrollStep = vi.fn();
     setup(makeSnapshot({ view: viewer(42) }), makeStore(), { setScrollStep });

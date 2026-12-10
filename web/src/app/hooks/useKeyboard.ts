@@ -226,18 +226,17 @@ export function useKeyboard(context: KeyboardContext): void {
           !keyContext.composerOpen &&
           !keyContext.overlayVisible &&
           !keyContext.navigationVisible;
-        if (!canvasOwnsKey) {
-          // Focus may have moved into Search or another modal since the `g`.
-          // Abandon the partial chord so it cannot swallow the field's next key.
-          return;
-        }
-        const destination = ({ i: "inbox", a: "archive", s: "settings", t: "trash" } as const)[event.key as "i" | "a" | "s" | "t"];
-        if (destination) {
-          event.preventDefault();
-          if (destination === "settings") s.setOverlay("settings");
-          else if (destination === "archive") s.setMailbox("archive");
-          else s.setMailbox(destination);
-          return;
+        // Focus may have moved into Search or another modal since the `g`. Then the
+        // partial chord is abandoned and the key takes its normal route below, so a
+        // field keeps its characters and Escape still blurs or closes as usual.
+        if (canvasOwnsKey) {
+          const destination = ({ i: "inbox", a: "archive", s: "settings", t: "trash" } as const)[event.key as "i" | "a" | "s" | "t"];
+          if (destination) {
+            event.preventDefault();
+            if (destination === "settings") s.setOverlay("settings");
+            else s.setMailbox(destination);
+            return;
+          }
         }
       }
 
