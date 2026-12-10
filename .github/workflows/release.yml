@@ -254,7 +254,7 @@ jobs:
 
       - name: Install cargo-binstall
         if: runner.os != 'macOS'
-        uses: taiki-e/install-action@v2.90.15
+        uses: taiki-e/install-action@v2.90.16
         with:
           tool: cargo-binstall
 
@@ -551,7 +551,7 @@ jobs:
           key: release-android
 
       - name: Install cargo-binstall
-        uses: taiki-e/install-action@v2.90.15
+        uses: taiki-e/install-action@v2.90.16
         with:
           tool: cargo-binstall
 
