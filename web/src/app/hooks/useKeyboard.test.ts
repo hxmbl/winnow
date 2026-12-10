@@ -407,6 +407,22 @@ describe("useKeyboard", () => {
     expect(store.setMailbox).not.toHaveBeenCalled();
   });
 
+  it("a key handled before the chord router still spends a pending g", () => {
+    const { store } = setup();
+    press({ key: "g" });
+    press({ key: "a", ctrlKey: true });
+    press({ key: "t" });
+    expect(store.setMailbox).not.toHaveBeenCalled();
+  });
+
+  it("a click between g and its key cancels the chord", () => {
+    const { store } = setup();
+    press({ key: "g" });
+    window.dispatchEvent(new Event("pointerdown"));
+    press({ key: "t" });
+    expect(store.setMailbox).not.toHaveBeenCalled();
+  });
+
   it("ArrowDown scrolls the open reader instead of moving the cursor", () => {
     const setScrollStep = vi.fn();
     setup(makeSnapshot({ view: viewer(42) }), makeStore(), { setScrollStep });
