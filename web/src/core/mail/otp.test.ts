@@ -23,6 +23,7 @@ describe("detectCode: finds the code", () => {
     ["prefixed code without spaces", "", "Verification code: UBNT-482913", "UBNT-482913"],
     ["an adjacent numeric code beats a nearby prefixed order", "", "Your verification code is 482913. AB-123456 is your order number.", "482913"],
     ["an adjacent mixed code beats a nearby prefixed order", "", "Your verification code is K7Q2X9. AB-123456 is your order number.", "K7Q2X9"],
+    ["an adjacent Google code beats a later login name", "", "Your verification code is G-482913. JSMITH01 is your login name.", "482913"],
     ["a code label is not a credential prefix", "", "Verification code - 482913", "482913"],
     ["a code label with a leading word is not a prefix", "Verify", "Your verification code - 123456", "123456"],
     ["Google's G- prefix", "G-482913 is your Google verification code", "", "482913"],

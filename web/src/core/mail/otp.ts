@@ -227,7 +227,7 @@ function allowedPrefixed(text: string, candidate: Candidate): string | null {
  * A mixed letter-digit code near a keyword, or null. The token must be code-shaped: at
  * least two digits and no long all-letter run, so "JSMITH01" and ordinary words do not
  * get in on the weaker nearby evidence. `adjacentOnly` limits it to tokens that sit in
- * a phrase with the keyword (Google's "G-" codes never count as adjacent here).
+ * a phrase with the keyword; Google's "G-" codes still need no promotional context.
  */
 function alnumCode(
   text: string,
@@ -242,11 +242,10 @@ function alnumCode(
   if (!googleCode && !plausibleAlnum(text, token, match.index ?? 0)) return null;
   const start = match.index ?? 0;
   const end = start + match[0].length;
-  const adjacent = !googleCode && adjacentToKeyword(text, start, end);
-  if (adjacentOnly) return adjacent ? token : null;
-  if (adjacent) return token;
-  if (!googleCode && !/[A-Z]/.test(token)) return null;
-  if (!googleCode) {
+  const adjacent = adjacentToKeyword(text, start, end);
+  if (adjacentOnly && !adjacent) return null;
+  if (!googleCode && !/[A-Z]/.test(token) && !adjacent) return null;
+  if (!googleCode && !adjacent) {
     if (!keywordNear(text, start, end) && !subjectHasKeyword) return null;
     if (shoppingOnlyWeakCode(text, start, end)) return null;
     const digitCount = token.replace(/\D/g, "").length;
