@@ -220,6 +220,17 @@ export function useKeyboard(context: KeyboardContext): void {
       if (navigationChordRef.current !== null) {
         window.clearTimeout(navigationChordRef.current);
         navigationChordRef.current = null;
+        const canvasOwnsKey =
+          snap.status === "ready" &&
+          !keyContext.textEditing &&
+          !keyContext.composerOpen &&
+          !keyContext.overlayVisible &&
+          !keyContext.navigationVisible;
+        if (!canvasOwnsKey) {
+          // Focus may have moved into Search or another modal since the `g`.
+          // Abandon the partial chord so it cannot swallow the field's next key.
+          return;
+        }
         const destination = ({ i: "inbox", a: "archive", s: "settings", t: "trash" } as const)[event.key as "i" | "a" | "s" | "t"];
         if (destination) {
           event.preventDefault();

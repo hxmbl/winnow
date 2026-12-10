@@ -18,6 +18,7 @@ function makeStore() {
     moveCursor: vi.fn(),
     openCursor: vi.fn(),
     closeReader: vi.fn(),
+    setMailbox: vi.fn(),
     setOverlay: vi.fn(),
     moveNavigation: vi.fn(),
     activateNavigation: vi.fn(),
@@ -358,6 +359,17 @@ describe("useKeyboard", () => {
     press({ key: "g" });
     press({ key: "t" });
     expect(store.setMailbox).toHaveBeenLastCalledWith("trash");
+  });
+
+  it("abandons a g chord when focus moves into a text field", () => {
+    const search = document.createElement("input");
+    document.body.append(search);
+    const { store } = setup(makeSnapshot(), makeStore(), { searchRef: { current: search } });
+    press({ key: "g" });
+    search.focus();
+    const event = press({ key: "i" }, search);
+    expect(store.setMailbox).not.toHaveBeenCalled();
+    expect(event.defaultPrevented).toBe(false);
   });
 
   it("ArrowDown scrolls the open reader instead of moving the cursor", () => {
