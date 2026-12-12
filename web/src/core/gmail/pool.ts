@@ -59,9 +59,12 @@ export async function mapPool<T, R>(
 
 export type Priority = "high" | "low";
 
-type Job = { run: () => Promise<void>; cancel: () => void; priority: Priority };
+/** A queue waiting longer than its cap holds; the oldest speculative job is dropped. */
+const DEFAULT_QUEUE_CAPACITY = 32;
 
-/** What a job dropped by `TaskQueue.clear` rejects with. */
+type Job = { run: () => Promise<void>; cancel: () => void; priority: Priority; tag?: string };
+
+/** What a job dropped by `TaskQueue.clear`, `dropTagged` or overflow rejects with. */
 export class TaskCancelled extends Error {
   constructor() {
     super("cancelled");
@@ -70,29 +73,74 @@ export class TaskCancelled extends Error {
 }
 
 /**
- * A queue with a concurrency cap and two priorities.
+ * What `TaskQueue.push` rejects with when the queue is full and holds nothing
+ * speculative it can drop. Callers treat it like a cancellation: the work was never
+ * started and can be asked for again later.
+ */
+export class TaskQueueFull extends Error {
+  constructor() {
+    super("queue full");
+    this.name = "TaskQueueFull";
+  }
+}
+
+/** Lightweight queue counters, for tests and the Dev Options profiling surface. */
+export type TaskQueueStats = {
+  active: number;
+  pending: number;
+  pendingHigh: number;
+  pendingLow: number;
+  capacity: number;
+};
+
+/**
+ * A queue with a concurrency cap, a pending-depth cap and two priorities.
  *
  * High-priority work starts before any queued low-priority work, but never preempts
  * a job already running — a request on the wire cannot be taken back, and the cap is
- * the point. `clear` drops queued work (a sign-out, a demo switch) and leaves running
- * jobs to finish.
+ * the point. The pending cap bounds speculative work: at capacity the oldest tagged
+ * (prefetch) job is dropped; with nothing tagged, an opened message may displace the
+ * oldest queued low job. A foreground request is never rejected while another open is
+ * pending: the oldest open is dropped instead, since the reader has moved on. Only a
+ * new speculative request is refused at capacity. Untagged low work is offline storage,
+ * which is expensive to lose and cheap to keep, so prefetch goes first. `clear` drops
+ * queued work (a sign-out, a demo switch) and leaves running jobs to finish.
  */
 export class TaskQueue {
   private readonly high: Job[] = [];
   private readonly low: Job[] = [];
   private running = 0;
+  private readonly capacity: number;
 
-  constructor(private readonly concurrency: number) {}
+  constructor(
+    private readonly concurrency: number,
+    maxPending: number = DEFAULT_QUEUE_CAPACITY,
+  ) {
+    this.capacity = Math.max(1, Math.floor(maxPending) || 1);
+  }
 
-  /** Queue `task`; the promise settles with it. */
-  push<T>(task: () => Promise<T>, priority: Priority = "low"): Promise<T> {
+  /**
+   * Queue `task`; the promise settles with it.
+   *
+   * `tag` labels reproducible background work (body prefetch) so it can be cancelled
+   * as a group and so overflow drops it before offline storage.
+   */
+  push<T>(task: () => Promise<T>, priority: Priority = "low", tag?: string): Promise<T> {
     return new Promise<T>((resolve, reject) => {
       const job: Job = {
         priority,
+        tag,
         run: () => task().then(resolve, reject),
         cancel: () => reject(new TaskCancelled()),
       };
-      (priority === "high" ? this.high : this.low).push(job);
+      if (!this.admit(priority)) {
+        reject(new TaskQueueFull());
+        return;
+      }
+      // High-priority work is newest-first: the reader has moved on from older opens,
+      // and an overflow drops the oldest one from the back.
+      if (priority === "high") this.high.unshift(job);
+      else this.low.push(job);
       this.pump();
     });
   }
@@ -107,12 +155,94 @@ export class TaskQueue {
     return this.running;
   }
 
+  /** Queue depth and concurrency, for diagnostics. */
+  get stats(): TaskQueueStats {
+    return {
+      active: this.running,
+      pending: this.pending,
+      pendingHigh: this.high.length,
+      pendingLow: this.low.length,
+      capacity: this.capacity,
+    };
+  }
+
   /** Drop everything not yet started; each dropped job rejects with `TaskCancelled`. */
   clear(): void {
     const dropped = [...this.high, ...this.low];
     this.high.length = 0;
     this.low.length = 0;
     for (const job of dropped) job.cancel();
+  }
+
+  /**
+   * Drop queued jobs whose tag starts with `prefix`; running jobs are untouched.
+   * Returns the tags that were dropped, so callers can release anything keyed by them.
+   */
+  dropTagged(prefix: string): string[] {
+    const dropped: string[] = [];
+    for (const list of [this.high, this.low]) {
+      for (let i = list.length - 1; i >= 0; i -= 1) {
+        const job = list[i]!;
+        if (job.tag?.startsWith(prefix)) {
+          list.splice(i, 1);
+          job.cancel();
+          dropped.push(job.tag);
+        }
+      }
+    }
+    return dropped;
+  }
+
+  /**
+   * Move a queued job to the front of the high queue and give it `nextTag` (or clear
+   * its tag). Used both to turn queued prefetch into an opened-message request, so a
+   * window swap cannot cancel it, and to bring a reopened message back in front of
+   * opens that came after it. Returns false when the job is already running or gone;
+   * a running request is never reordered or cancelled.
+   */
+  promote(tag: string, nextTag?: string): boolean {
+    const lowAt = this.low.findIndex((job) => job.tag === tag);
+    if (lowAt >= 0) {
+      const [job] = this.low.splice(lowAt, 1);
+      job!.tag = nextTag;
+      job!.priority = "high";
+      this.high.unshift(job!);
+      return true;
+    }
+    const highAt = this.high.findIndex((job) => job.tag === tag);
+    if (highAt < 0) return false;
+    const [job] = this.high.splice(highAt, 1);
+    job!.tag = nextTag;
+    this.high.unshift(job!);
+    return true;
+  }
+
+  /** Make room for one more queued job, dropping speculative work first. */
+  private admit(priority: Priority): boolean {
+    if (this.pending < this.capacity) return true;
+    const tagged = this.low.findIndex((job) => job.tag !== undefined);
+    if (tagged >= 0) {
+      const [dropped] = this.low.splice(tagged, 1);
+      dropped!.cancel();
+      return true;
+    }
+    // Nothing speculative to drop. An opened message may still displace offline work;
+    // a new speculative job may not, or a prefetch burst would starve storage.
+    if (priority === "low") return false;
+    if (this.low.length > 0) {
+      const [dropped] = this.low.splice(0, 1);
+      dropped!.cancel();
+      return true;
+    }
+    // The queue is all opened messages. The newest open is the one the reader is looking
+    // at, so the oldest — at the back — is the safe thing to drop; a foreground request
+    // is never rejected while a slot is over capacity.
+    if (this.high.length > 0) {
+      const dropped = this.high.pop();
+      dropped!.cancel();
+      return true;
+    }
+    return false;
   }
 
   private pump(): void {

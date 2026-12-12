@@ -55,7 +55,7 @@ import {
 } from "../learn/filterLearning";
 import { type FilterReason } from "../learn/filterExplain";
 import { DEMO_ACCOUNT, DEMO_NOW } from "../data/demo";
-import { TaskQueue, type Priority } from "../gmail/pool";
+import { TaskQueue, type Priority, type TaskQueueStats } from "../gmail/pool";
 import { keyedStorage, type KeyedStorage } from "./keyedStorage";
 import {
   getEmailNicknames,
@@ -78,6 +78,7 @@ import {
 } from "../mail/scheduledSend";
 
 import {
+  BODY_QUEUE_CAPACITY,
   DEFAULT_PREFERENCES,
   NO_CURSOR,
   type ContactsAccessState,
@@ -234,13 +235,19 @@ export class WinnowStore {
   /** In-flight body fetches, so opening the same message twice asks once. */
   /** @internal Coalesces duplicate body requests and lets offline storage await them. */
   bodyInFlight = new Map<number, Promise<void>>();
+  /** Speculative tags for queued body work, so an open can promote its own request. */
+  /** @internal */
+  bodyTags = new Map<number, { tag: string; request: Promise<void> }>();
   /** Bodies whose last fetch failed. Not an answer (opening again retries), but the reader stops saying "Loading". */
   /** @internal Body fetches that may be retried on the next open. */
   bodyFailed = new Set<number>();
 
   /** Body fetches, opened-message first. See `BODY_CONCURRENCY`. */
   /** @internal Body downloads share a priority queue with offline storage. */
-  bodyQueue = new TaskQueue(BODY_CONCURRENCY);
+  bodyQueue = new TaskQueue(BODY_CONCURRENCY, BODY_QUEUE_CAPACITY);
+  /** Increments per reader prefetch window, so stale queued work can be tagged. */
+  /** @internal */
+  bodyPrefetchSeq = 0;
 
   /** Background-loaded bodies waiting to be applied to `state.all` in one pass. */
   /** @internal Background bodies waiting for a batched state update. */
@@ -1180,6 +1187,7 @@ export class WinnowStore {
     // The undo offer goes with them: its label names a mailbox, and it is about to stop
     // being true. Letting it go is what a draft discard waits for, so that runs now.
     this.settleUndo();
+    this.cancelPrefetchWindow();
     this.set({ mailbox, selectedId: null, cursorIndex: NO_CURSOR, activeFilters: [], undo: null, redo: null }, {
       mailbox,
       activeFilters: [],
@@ -1211,6 +1219,7 @@ export class WinnowStore {
   }
 
   select(id: number | null): void {
+    if (id === null) this.cancelPrefetchWindow();
     this.set({ selectedId: id });
   }
 
@@ -1271,6 +1280,7 @@ export class WinnowStore {
    * desktop keeps it, because there the cursor is where `j` carries on from.
    */
   closeReader({ dropCursor = false }: { dropCursor?: boolean } = {}): void {
+    this.cancelPrefetchWindow();
     this.set(dropCursor ? { selectedId: null, cursorIndex: NO_CURSOR } : { selectedId: null });
   }
 
@@ -1680,7 +1690,7 @@ export class WinnowStore {
       });
       this.markOpenedRead();
     } else {
-      this.set({ selectedId: null });
+      this.closeReader();
     }
   }
 
@@ -1749,7 +1759,8 @@ export class WinnowStore {
    * cleared — "all mail from" should not be narrowed by whatever was typed before.
    */
   showSender(sender: string): void {
-    this.set({ searchQuery: "", selectedId: null, cursorIndex: NO_CURSOR });
+    this.closeReader({ dropCursor: true });
+    this.set({ searchQuery: "" });
     this.setFilters([senderFilter(sender)]);
   }
 
@@ -2117,8 +2128,18 @@ export class WinnowStore {
     return bodiesFeature.loadBody(this, id, priority);
   }
 
-  prefetchBodies(ids: readonly number[]): void {
-    bodiesFeature.prefetchBodies(this, ids);
+  /** Body-prefetch queue depth and concurrency, for profiling. */
+  get bodyQueueStats(): TaskQueueStats {
+    return this.bodyQueue.stats;
+  }
+
+  /** Drop the queued prefetch for the reader's previous window. */
+  private cancelPrefetchWindow(): void {
+    bodiesFeature.cancelPrefetchWindow(this);
+  }
+
+  prefetchBodies(ids: readonly number[], tag?: string): void {
+    bodiesFeature.prefetchBodies(this, ids, tag);
   }
 
   private dropBodyWork(): void {
@@ -2272,6 +2293,7 @@ export class WinnowStore {
     this.bodyChecked = new Set();
     this.bodyFailed = new Set();
     this.bodyInFlight = new Map();
+    this.bodyTags = new Map();
     this.draftsGeneration += 1;
     const filters = (saved.activeFilters ?? [])
       .map(parseFilterKey)
@@ -2411,6 +2433,7 @@ export class WinnowStore {
     this.bodyChecked = new Set();
     this.bodyFailed = new Set();
     this.bodyInFlight = new Map();
+    this.bodyTags = new Map();
     this.draftsGeneration += 1;
 
     // Park the background ticker *before* dropping the backend: on the desktop it is a
