@@ -15,7 +15,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { Email, LoadedBody } from "../model/email";
-import { BODY_QUEUE_CAPACITY, PREFETCH_THREAD_MAX } from "./state";
+import { BODY_CONCURRENCY, BODY_QUEUE_CAPACITY, PREFETCH_THREAD_MAX } from "./state";
 import { WinnowStore, type MailBackend } from "./store";
 
 const enabled = process.env.WINNOW_BENCH === "1";
@@ -206,7 +206,7 @@ describe.skipIf(!enabled)("long session memory bench", () => {
           void store.loadBody(id);
         }
         expect(store.bodyQueueStats.pending).toBeLessThanOrEqual(BODY_QUEUE_CAPACITY);
-        expect(store.bodyQueueStats.active).toBeLessThanOrEqual(2);
+        expect(store.bodyQueueStats.active).toBeLessThanOrEqual(BODY_CONCURRENCY);
 
         await settle(store);
         expect(store.bodyQueueStats.pending).toBe(0);
