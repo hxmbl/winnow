@@ -154,10 +154,14 @@ The copy is **not** credential-isolated. The Keychain service is the hardcoded
 a copy can restore the installed app's account — and signing in from it would replace
 the real token. Two cases:
 
-- **Demo runs:** stay signed out. A fresh copy launches with the seeded demo
+- **Demo runs:** stay signed out, under a separate macOS user with no Winnow
+  credentials in its keychain. A fresh copy launches with the seeded demo
   mailbox (the 41-message inbox in the results above); signing in replaces that
   mailbox with the account's mail, and measurements taken afterwards no longer
-  reproduce the demo numbers.
+  reproduce the demo numbers. And if the copy can read a legacy token from the
+  shared Keychain service, startup restores that account without any sign-in and
+  the run measures account mail instead — the separate user is what prevents
+  that, for demo runs exactly as for real-account runs.
 - **Real-account runs:** use a separate macOS user (each user has their own login
   keychain) signed into a dedicated test Google account. Do not sign the copy into
   the real mailbox.
