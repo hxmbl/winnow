@@ -10,6 +10,11 @@ npm run bench:memory                              # 5k, 10k, 25k
 WINNOW_BENCH_SIZES=5000 npm run bench:memory      # one size
 ```
 
+`.github/workflows/memory-bench.yml` runs the same command on a weekly schedule
+(Monday 04:17 UTC) and on demand, against the default branch. The job fails when an
+assertion below breaks; it does not compare printed numbers between runs, since runner
+hardware changes those without changing the shape.
+
 ## What it does
 
 - A **metadata-first** mailbox at 5,000 / 10,000 / 25,000 messages: headers and a
