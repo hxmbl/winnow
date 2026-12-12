@@ -149,6 +149,20 @@ To profile a second copy without touching the installed app, duplicate
 (Tauri's single-instance plugin keys off the compiled identifier, so two instances
 cannot run at once).
 
+The copy is **not** credential-isolated. The Keychain service is the hardcoded
+`app.winnow.desktop` (`native/src-tauri/src/secrets.rs`), not the bundle identifier, so
+a copy can restore the installed app's account — and signing in from it would replace
+the real token. Run the copy under a separate macOS user (each user has their own login
+keychain) with a dedicated test Google account. Do not sign the copy into the real
+mailbox.
+
+The sampler targets the coalition by bundle id, so point it at the copy's identifier:
+
+```sh
+cd web
+node scripts/memory-footprint.mjs --bundle <copy-bundle-id> --samples 12 --interval 5
+```
+
 ## Follow-ups
 
 - Capture WKWebView JS heap and heap snapshots from a **debug/devtools build**; the
