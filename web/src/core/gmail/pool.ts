@@ -137,7 +137,10 @@ export class TaskQueue {
         reject(new TaskQueueFull());
         return;
       }
-      (priority === "high" ? this.high : this.low).push(job);
+      // High-priority work is newest-first: the reader has moved on from older opens,
+      // and an overflow drops the oldest one from the back.
+      if (priority === "high") this.high.unshift(job);
+      else this.low.push(job);
       this.pump();
     });
   }
@@ -224,10 +227,10 @@ export class TaskQueue {
       return true;
     }
     // The queue is all opened messages. The newest open is the one the reader is looking
-    // at, so an older one is the safe thing to drop; the foreground request is never
-    // rejected while a slot is over capacity.
+    // at, so the oldest — at the back — is the safe thing to drop; a foreground request
+    // is never rejected while a slot is over capacity.
     if (this.high.length > 0) {
-      const [dropped] = this.high.splice(0, 1);
+      const dropped = this.high.pop();
       dropped!.cancel();
       return true;
     }
