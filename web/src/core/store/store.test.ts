@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  BODY_QUEUE_CAPACITY,
   NO_CURSOR,
+  PREFETCH_THREAD_MAX,
   PREFETCH_UNREAD_TOP_N,
   STORAGE_PROMPT,
   STORAGE_SAVE_FAILED,
@@ -1726,6 +1728,86 @@ describe("metadata-first bodies", () => {
     }
     await open;
     loads.splice(0); // the rest of the prefetch drains on its own
+  });
+
+  it("caps prefetch fan-out for an unusually large conversation", async () => {
+    const emails = metadataOnly(PREFETCH_THREAD_MAX + 20).map((email) => ({
+      ...email,
+      threadId: "one-thread",
+      unread: false,
+    }));
+    const store = new WinnowStore();
+    const { backend, loads } = lazyBackend(emails);
+    const gates: (() => void)[] = [];
+    const inner = backend.loadMessage!;
+    backend.loadMessage = async (gmailId) => {
+      loads.push(gmailId);
+      await new Promise<void>((resolve) => gates.push(resolve));
+      return inner(gmailId);
+    };
+    await store.connect(backend, { email: "user@example.com" });
+    expect(loads).toHaveLength(0);
+
+    const opened = emails[0]!;
+    const open = store.loadBody(opened.id);
+    // The opened message is on the wire; only a bounded slice of the thread queues.
+    expect(store.bodyQueueStats.pending).toBeLessThanOrEqual(PREFETCH_THREAD_MAX);
+
+    while (gates.length > 0 || !store.hasLoadedBody(opened.id)) {
+      gates.shift()?.();
+      await Promise.resolve();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+    await open;
+    expect(loads.length).toBeLessThanOrEqual(1 + PREFETCH_THREAD_MAX);
+  });
+
+  it("drops the queued prefetch window when the reader closes", async () => {
+    const emails = metadataOnly(20).map((email) => ({ ...email, unread: false }));
+    const store = new WinnowStore();
+    const { backend } = lazyBackend(emails);
+    const gates: (() => void)[] = [];
+    backend.loadMessage = async () => {
+      await new Promise<void>((resolve) => gates.push(resolve));
+      return { body: "", bodyHtml: "<p></p>", attachments: [] };
+    };
+    await store.connect(backend, { email: "user@example.com" });
+
+    const opened = emails[5]!;
+    store.select(opened.id);
+    const open = store.loadBody(opened.id);
+    expect(store.bodyQueueStats.pending).toBeGreaterThan(0);
+
+    store.closeReader();
+    expect(store.bodyQueueStats.pending).toBe(0);
+    // The requests already on the wire finish; their results stay cached.
+    while (gates.length > 0) {
+      gates.shift()!();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+    await open;
+  });
+
+  it("bounds the queue when a burst asks for more bodies than it can hold", async () => {
+    const emails = metadataOnly(BODY_QUEUE_CAPACITY * 3).map((email) => ({ ...email, unread: false }));
+    const store = new WinnowStore();
+    const { backend } = lazyBackend(emails);
+    const gates: (() => void)[] = [];
+    backend.loadMessage = async () => {
+      await new Promise<void>((resolve) => gates.push(resolve));
+      return { body: "", bodyHtml: "<p></p>", attachments: [] };
+    };
+    await store.connect(backend, { email: "user@example.com" });
+
+    store.prefetchBodies(emails.map((email) => email.id));
+    expect(store.bodyQueueStats.pending).toBe(BODY_QUEUE_CAPACITY);
+    expect(store.bodyQueueStats.active).toBe(2);
+
+    store.bodyQueue.clear();
+    while (gates.length > 0) {
+      gates.shift()!();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
   });
 
   it("puts the inbox on screen from a partial sync, before the sync finishes", async () => {

@@ -68,6 +68,19 @@ export const PREFETCH_UNREAD_TOP_N = 50;
 /** How many rows either side of an opened message have their body prefetched. */
 export const PREFETCH_NEIGHBOURS = 2;
 
+/**
+ * How many other messages in an opened conversation are prefetched. A 200-message
+ * thread should not queue 199 speculative downloads behind the message being read.
+ */
+export const PREFETCH_THREAD_MAX = 8;
+
+/**
+ * How many body jobs may wait for a slot. Opened messages outrank the queue and
+ * evict speculative prefetch; the cap keeps rapid navigation from retaining a large
+ * backlog of closures and message state.
+ */
+export const BODY_QUEUE_CAPACITY = 32;
+
 /** The question asked when the offline cache could not be written. Wording is the owner's. */
 export const STORAGE_PROMPT =
   "This is a large mailbox, Winnow requires them to be saved, are you sure you would like to save this?";

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { TaskCancelled, TaskQueue, mapPool } from "./pool";
+import { TaskCancelled, TaskQueue, TaskQueueFull, mapPool } from "./pool";
 
 /** A promise with its resolver outside, so a test decides when work finishes. */
 function deferred<T = void>() {
@@ -110,5 +110,105 @@ describe("TaskQueue", () => {
     await expect(queued).rejects.toBeInstanceOf(TaskCancelled);
     gate.resolve();
     await expect(running).resolves.toBe("ran");
+  });
+
+  it("bounds pending work by dropping the oldest speculative job", async () => {
+    const queue = new TaskQueue(1, 2);
+    const gate = deferred();
+    const running = queue.push(async () => {
+      await gate.promise;
+    });
+    const first = queue.push(async () => "first", "low", "prefetch:1");
+    const second = queue.push(async () => "second", "low", "prefetch:2");
+    const third = queue.push(async () => "third", "low", "prefetch:3");
+
+    await expect(first).rejects.toBeInstanceOf(TaskCancelled);
+    expect(queue.stats).toMatchObject({ active: 1, pending: 2, pendingLow: 2, capacity: 2 });
+    gate.resolve();
+    await running;
+    await expect(second).resolves.toBe("second");
+    await expect(third).resolves.toBe("third");
+  });
+
+  it("lets an opened message evict queued prefetch when the queue is full", async () => {
+    const queue = new TaskQueue(1, 1);
+    const gate = deferred();
+    const order: string[] = [];
+    const running = queue.push(async () => {
+      await gate.promise;
+    });
+    const prefetch = queue.push(async () => void order.push("prefetch"), "low", "prefetch:1");
+    const opened = queue.push(async () => void order.push("opened"), "high");
+
+    await expect(prefetch).rejects.toBeInstanceOf(TaskCancelled);
+    expect(queue.stats.pendingHigh).toBe(1);
+    gate.resolve();
+    await Promise.all([running, opened]);
+    expect(order).toEqual(["opened"]);
+  });
+
+  it("rejects work when the queue is full and nothing speculative is left", async () => {
+    const queue = new TaskQueue(1, 1);
+    const gate = deferred();
+    const running = queue.push(async () => {
+      await gate.promise;
+    });
+    const queued = queue.push(async () => "queued", "high");
+    const overflow = queue.push(async () => "overflow", "low");
+
+    await expect(overflow).rejects.toBeInstanceOf(TaskQueueFull);
+    gate.resolve();
+    await running;
+    await expect(queued).resolves.toBe("queued");
+  });
+
+  it("keeps offline work when a speculative job would overflow the queue", async () => {
+    const queue = new TaskQueue(1, 1);
+    const gate = deferred();
+    const running = queue.push(async () => {
+      await gate.promise;
+    });
+    const offline = queue.push(async () => "offline", "low");
+    const prefetch = queue.push(async () => "prefetch", "low", "prefetch:1");
+
+    await expect(prefetch).rejects.toBeInstanceOf(TaskQueueFull);
+    gate.resolve();
+    await running;
+    await expect(offline).resolves.toBe("offline");
+  });
+
+  it("lets an opened message displace offline work when there is no prefetch to drop", async () => {
+    const queue = new TaskQueue(1, 1);
+    const gate = deferred();
+    const running = queue.push(async () => {
+      await gate.promise;
+    });
+    const offline = queue.push(async () => "offline", "low");
+    const opened = queue.push(async () => "opened", "high");
+
+    await expect(offline).rejects.toBeInstanceOf(TaskCancelled);
+    gate.resolve();
+    await running;
+    await expect(opened).resolves.toBe("opened");
+  });
+
+  it("drops only queued jobs with a matching tag", async () => {
+    const queue = new TaskQueue(1, 10);
+    const gate = deferred();
+    const running = queue.push(async () => {
+      await gate.promise;
+    });
+    const oldPrefetch = queue.push(async () => "old-prefetch", "low", "prefetch-around:1:11");
+    const inbox = queue.push(async () => "inbox", "low", "prefetch-inbox:12");
+    const untagged = queue.push(async () => "offline", "low");
+
+    const dropped = queue.dropTagged("prefetch-around:");
+    expect(dropped).toEqual(["prefetch-around:1:11"]);
+    await expect(oldPrefetch).rejects.toBeInstanceOf(TaskCancelled);
+    expect(queue.stats.pending).toBe(2);
+    gate.resolve();
+    await running;
+    await expect(inbox).resolves.toBe("inbox");
+    await expect(untagged).resolves.toBe("offline");
   });
 });

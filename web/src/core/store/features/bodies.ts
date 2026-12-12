@@ -1,13 +1,17 @@
 /** HTML bodies and background body downloads, coordinated through WinnowStore. */
-import { TaskCancelled, type Priority } from "../../gmail/pool";
+import { TaskCancelled, TaskQueueFull, type Priority } from "../../gmail/pool";
 import { demoRawSource } from "../../mail/rawSource";
 import { isBodyLoaded, withLoadedBody, type Email, type LoadedBody } from "../../model/email";
-import { PREFETCH_NEIGHBOURS, PREFETCH_UNREAD_TOP_N } from "../state";
+import { PREFETCH_NEIGHBOURS, PREFETCH_THREAD_MAX, PREFETCH_UNREAD_TOP_N } from "../state";
 import type { WinnowStore } from "../store";
 
 const BODY_APPLY_DELAY_MS = 400;
 
-  export function loadBody(store: WinnowStore, id: number, priority: Priority = "high"): Promise<void> {
+/** Tags group reproducible queued work so a new window or a closed reader can drop it. */
+const PREFETCH_AROUND_TAG = "prefetch-around:";
+const PREFETCH_INBOX_TAG = "prefetch-inbox:";
+
+  export function loadBody(store: WinnowStore, id: number, priority: Priority = "high", tag?: string): Promise<void> {
     const existing = store.bodyInFlight.get(id);
     if (existing) return existing;
     if (store.bodyChecked.has(id)) {
@@ -27,21 +31,22 @@ const BODY_APPLY_DELAY_MS = 400;
     const request = (async () => {
       try {
         if (whole) {
-          const loaded = await store.bodyQueue.push(() => backend.loadMessage!(email.gmailId), priority);
+          const loaded = await store.bodyQueue.push(() => backend.loadMessage!(email.gmailId), priority, tag);
           // Signed out (or switched account) while it was on the wire: not ours to keep.
           if (store.backend !== backend) return;
           store.bodyChecked.add(id);
           if (loaded.bodyHtml !== undefined) store.bodies.set(id, loaded.bodyHtml);
           applyLoadedBody(store, id, loaded, priority === "high");
         } else {
-          const bodyHtml = await store.bodyQueue.push(() => backend.fetchBody(email.gmailId), priority);
+          const bodyHtml = await store.bodyQueue.push(() => backend.fetchBody(email.gmailId), priority, tag);
           if (store.backend !== backend) return;
           store.bodyChecked.add(id);
           if (bodyHtml !== undefined) store.bodies.set(id, bodyHtml);
         }
       } catch (error) {
-        // A dropped prefetch (sign-out, demo) is not a failure of anything.
-        if (error instanceof TaskCancelled) return;
+        // A dropped prefetch (sign-out, demo, stale window) or a full queue is not a
+        // failure of anything; the next open or sync can ask again.
+        if (error instanceof TaskCancelled || error instanceof TaskQueueFull) return;
         // A body that will not load is not a sync failure or an error banner: the message
         // still opens, showing the plain text it has. Left out of `bodyChecked` so opening
         // it again can retry. Remembered as failed so the reader stops promising a
@@ -108,14 +113,28 @@ const BODY_APPLY_DELAY_MS = 400;
    * Anything already loaded, settled, in flight or failed this session is skipped, so
    * calling this freely (after every sync, on every open) costs nothing extra.
    */
-  export function prefetchBodies(store: WinnowStore, ids: readonly number[]): void {
+  export function prefetchBodies(store: WinnowStore, ids: readonly number[], tag?: string): void {
     if (!store.backend?.loadMessage) return;
     const byId = new Map(store.state.all.map((email) => [email.id, email]));
     for (const id of ids) {
       const email = byId.get(id);
       if (!email || isBodyLoaded(email)) continue;
       if (store.bodyChecked.has(id) || store.bodyInFlight.has(id) || store.bodyFailed.has(id)) continue;
-      void loadBody(store, id, "low");
+      void loadBody(store, id, "low", tag === undefined ? undefined : `${tag}${id}`);
+    }
+  }
+
+  /**
+   * Drop the queued prefetch for the reader's previous window. The current open has
+   * moved on, so those rows are no longer the ones `j`/`k` will want next.
+   *
+   * Only waiting jobs are dropped. A request already on the wire finishes and its
+   * result is still cached; cancellation is not worth throwing a response away.
+   */
+  export function cancelPrefetchWindow(store: WinnowStore): void {
+    for (const tag of store.bodyQueue.dropTagged(PREFETCH_AROUND_TAG)) {
+      const id = Number(tag.slice(tag.lastIndexOf(":") + 1));
+      if (Number.isFinite(id)) store.bodyInFlight.delete(id);
     }
   }
 
@@ -162,15 +181,20 @@ const BODY_APPLY_DELAY_MS = 400;
 
     const ids: number[] = [];
     for (const email of newest) if (email.unread) ids.push(email.id);
-    if (ids.length > 0) store.prefetchBodies(ids);
+    if (ids.length > 0) store.prefetchBodies(ids, PREFETCH_INBOX_TAG);
   }
 
   /**
    * After an open: the rows either side in the list, and the rest of the conversation —
    * the next things `j`/`k` or a click in the reader will want.
+   *
+   * Starts a new window: queued work for the previous open is dropped first, and the
+   * thread side is capped so an unusually large conversation cannot fill the queue.
    */
   function prefetchAround(store: WinnowStore, id: number): void {
     if (!store.backend?.loadMessage) return;
+    cancelPrefetchWindow(store);
+    store.bodyPrefetchSeq += 1;
     const view = store.view;
     const rows = view.threads.map((row) => row.representative.id);
     const at = rows.indexOf(id);
@@ -183,11 +207,15 @@ const BODY_APPLY_DELAY_MS = 400;
     }
     const opened = store.state.all.find((email) => email.id === id);
     if (opened?.threadId) {
+      let threadCount = 0;
       for (const email of store.state.all) {
-        if (email.threadId === opened.threadId && email.id !== id) ids.push(email.id);
+        if (email.threadId !== opened.threadId || email.id === id) continue;
+        ids.push(email.id);
+        threadCount += 1;
+        if (threadCount >= PREFETCH_THREAD_MAX) break;
       }
     }
-    store.prefetchBodies(ids);
+    store.prefetchBodies(ids, `${PREFETCH_AROUND_TAG}${store.bodyPrefetchSeq}:`);
   }
 
   /**
