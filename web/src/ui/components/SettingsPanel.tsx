@@ -72,6 +72,8 @@ import { buttonClass } from "../button";
 import { Icon } from "./Icon";
 import { diffSettings, parseSettingsFile, type ExportedSettings, type SettingChange } from "../settingsTransfer";
 import type { SettingsTransfer } from "../useSettingsTransfer";
+import { jkArrow } from "../jkKeys";
+import { focusFirstWithin, jkWalk } from "../focusWalk";
 
 /** Where Winnow's code lives, linked from About. */
 export const SOURCE_URL = "https://github.com/hxmbl/winnow";
@@ -386,6 +388,16 @@ export function Settings(props: SettingsProps) {
   const tabRefs = useRef(new Map<CategoryId, HTMLButtonElement | null>());
   const pageHeadingRef = useRef<HTMLHeadingElement | null>(null);
   const listButtonRefs = useRef(new Map<CategoryId, HTMLButtonElement | null>());
+  /**
+   * Where focus lands when the sheet opens: the selected category's tab on the desktop
+   * layouts, the first row on the phone's list — so `j`/`k` work the moment Settings is
+   * up, with no Tabbing to find the menu first. Null (the phone's category page, which
+   * opens on its heading's own path) leaves the sheet focusing itself.
+   */
+  const initialFocusRef = useRef<HTMLButtonElement | null>(null);
+  /** The two scrolling bodies whose rows `j`/`k` walk (`jkWalk`): desktop and phone. */
+  const desktopBodyRef = useRef<HTMLDivElement | null>(null);
+  const phoneBodyRef = useRef<HTMLDivElement | null>(null);
 
   const point = useCallback((setting: SettingId) => setExplain((state) => pointAt(state, setting)), []);
   const context = useMemo(
@@ -429,6 +441,7 @@ export function Settings(props: SettingsProps) {
         <Sheet
           label="Settings"
           onClose={props.onClose}
+          initialFocus={initialFocusRef}
           placement="fill"
           dismissOnBackdrop={false}
           // Settings replaces the mail on a phone, so its backdrop is opaque chrome, not
@@ -451,11 +464,12 @@ export function Settings(props: SettingsProps) {
                 </div>
                 <nav aria-label="Settings categories" data-settings-nav="" className="thin-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain px-3" style={{ paddingBottom: PHONE_SETTINGS_END }}>
                   <ul className="flex flex-col">
-                    {categories.map((id) => (
+                    {categories.map((id, index) => (
                       <li key={id}>
                         <button
                           ref={(element) => {
                             listButtonRefs.current.set(id, element);
+                            if (index === 0) initialFocusRef.current = element;
                           }}
                           type="button"
                           data-category={id}
@@ -463,6 +477,12 @@ export function Settings(props: SettingsProps) {
                             choose(id);
                             phoneFocus.current = "page";
                             setPhonePage("category");
+                          }}
+                          onKeyDown={(event) => {
+                            const next = moveCategory(categories, id, jkArrow(event));
+                            if (next === id) return;
+                            event.preventDefault();
+                            listButtonRefs.current.get(next)?.focus();
                           }}
                           className="flex min-h-12 w-full items-center justify-between gap-3 rounded-ctl px-3 text-left text-read font-medium text-ink-body transition-colors active:bg-surface-hover focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus-ring"
                         >
@@ -503,8 +523,16 @@ export function Settings(props: SettingsProps) {
                   </h2>
                 </div>
                 <div
+                  ref={phoneBodyRef}
                   data-select-scope=""
                   data-settings-body=""
+                  // `j`/`k` walk the page's controls (STRM-787), and Escape climbs out one
+                  // level — back to the category list — instead of closing Settings.
+                  onKeyDown={jkWalk(() => {
+                    phoneFocus.current = "list";
+                    setPhonePage("list");
+                    dispatchInfo({ type: "outside" });
+                  })}
                   className="selectable scroll-shadow thin-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pt-4"
                   style={{ paddingBottom: PHONE_SETTINGS_END }}
                 >
@@ -523,6 +551,7 @@ export function Settings(props: SettingsProps) {
       <Sheet
         label="Settings"
         onClose={props.onClose}
+        initialFocus={initialFocusRef}
         placement="fill"
         dismissOnBackdrop={false}
         className="flex h-full w-full bg-chrome"
@@ -552,6 +581,7 @@ export function Settings(props: SettingsProps) {
                     key={id}
                     ref={(element) => {
                       tabRefs.current.set(id, element);
+                      if (selected) initialFocusRef.current = element;
                     }}
                     type="button"
                     role="tab"
@@ -562,11 +592,20 @@ export function Settings(props: SettingsProps) {
                     tabIndex={selected ? 0 : -1}
                     onClick={() => choose(id)}
                     onKeyDown={(event) => {
-                      const next = moveCategory(categories, id, event.key);
-                      if (next === id) return;
-                      event.preventDefault();
-                      choose(next);
-                      tabRefs.current.get(next)?.focus();
+                      const next = moveCategory(categories, id, jkArrow(event));
+                      if (next !== id) {
+                        event.preventDefault();
+                        choose(next);
+                        tabRefs.current.get(next)?.focus();
+                        return;
+                      }
+                      // Enter (on the selected tab) steps into the category's controls:
+                      // the tab list is the outer menu, and Escape from inside it comes
+                      // back here rather than closing Settings.
+                      if (event.key === "Enter") {
+                        event.preventDefault();
+                        focusFirstWithin(desktopBodyRef.current);
+                      }
                     }}
                     className={`rounded-ctl px-2.5 py-2 text-left text-ui leading-snug wrap-anywhere transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus-ring ${
                       selected
@@ -596,8 +635,14 @@ export function Settings(props: SettingsProps) {
               </h2>
             </div>
             <div
+              ref={desktopBodyRef}
               data-select-scope=""
               data-settings-body=""
+              // `j`/`k` walk the category's controls (STRM-787), and Escape climbs out one
+              // level — back to the category list — instead of closing Settings.
+              onKeyDown={jkWalk(() => {
+                tabRefs.current.get(explain.category)?.focus();
+              })}
               className="selectable scroll-shadow thin-scroll min-h-0 flex-1 overflow-y-auto px-8 pb-8"
             >
               <div className="max-w-160">{content}</div>

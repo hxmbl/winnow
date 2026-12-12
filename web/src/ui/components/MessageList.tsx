@@ -176,15 +176,15 @@ type RowProps = {
  * It used to be a cluster of glyphs per judgement and most rows carried two or three of
  * them, which is a set of tiny icons you have to decode rather than a signal. Now a row
  * says at most one thing, only when it is worth interrupting the scan for: unsafe,
- * urgent, security or important, in that order. It is drawn as that smart filter's icon
- * alone, in the filter's chip colour, on the sender line before the time; the name is in
- * its tooltip. A message that arrived in the last sync says "New" when it has nothing
- * more pressing to say.
+ * urgent, security, important or promotional, in that order. It is drawn as that smart
+ * filter's icon alone, in the filter's chip colour, on the sender line before the time;
+ * the name is in its tooltip. A message that arrived in the last sync says "New" when it
+ * has nothing more pressing to say.
  *
  * Every judgement still reaches a screen reader through the row's accessible name, and
  * the reader still lists them all with their reasons.
  */
-const ROW_SIGNAL_ORDER: readonly BuiltinSmartFilter[] = ["unsafe", "urgent", "security", "important"];
+const ROW_SIGNAL_ORDER: readonly BuiltinSmartFilter[] = ["unsafe", "urgent", "security", "important", "promotional"];
 
 type RowSignal = {
   label: string;

@@ -428,6 +428,10 @@ pub async fn download_deb(
 
     // The same provider the updater installs before its own requests.
     if rustls::crypto::CryptoProvider::get_default().is_none() {
+        // rustls 0.23.48 deprecated the ring provider (no post-quantum KX). We stay on
+        // ring to match tauri-plugin-updater and avoid aws-lc-rs build deps; revisit
+        // when the updater moves off ring.
+        #[allow(deprecated)]
         let _ = rustls::crypto::ring::default_provider().install_default();
     }
     let client = reqwest::Client::builder()

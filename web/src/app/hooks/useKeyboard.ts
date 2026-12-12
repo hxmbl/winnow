@@ -40,6 +40,13 @@ type KeyboardContext = {
   setLogoView: Dispatch<SetStateAction<LogoView>>;
 };
 
+/** Ends a pending `g` mailbox chord, if one is armed. */
+function cancelChord(chord: { current: number | null }): void {
+  if (chord.current === null) return;
+  window.clearTimeout(chord.current);
+  chord.current = null;
+}
+
 export function useKeyboard(context: KeyboardContext): void {
   const {
     storeRef, snapshotRef, composerRef, pills, selectionRef, menuRef, scheduleModalRef,
@@ -76,12 +83,15 @@ export function useKeyboard(context: KeyboardContext): void {
   const closeComposerRef = useRef(closeComposer);
   closeComposerRef.current = closeComposer;
   const extendAnchorRef = useRef<number | null>(null);
+  const navigationChordRef = useRef<number | null>(null);
 
   /** The element last pressed, for ⌘A to find the region the user is working in. */
   const lastPressRef = useRef<Element | null>(null);
   useEffect(() => {
     const onPress = (event: PointerEvent) => {
       lastPressRef.current = event.target instanceof Element ? event.target : null;
+      // A click in between (opening the sidebar, a menu) ends a pending `g` chord.
+      cancelChord(navigationChordRef);
     };
     window.addEventListener("pointerdown", onPress, true);
     return () => window.removeEventListener("pointerdown", onPress, true);
@@ -89,6 +99,12 @@ export function useKeyboard(context: KeyboardContext): void {
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
+      // A `g` chord lasts for exactly one following key. Spend it here, before any
+      // early return below, so a key handled elsewhere (Escape in the sidebar, ⌘A, a
+      // selection-clearing Escape) can never leave it armed for a later key.
+      const chordArmed =
+        navigationChordRef.current !== null && !["Shift", "Control", "Alt", "Meta"].includes(event.key);
+      if (chordArmed) cancelChord(navigationChordRef);
       const s = storeRef.current;
       const snap = snapshotRef.current;
       const open = composerRef.current;
@@ -214,6 +230,30 @@ export function useKeyboard(context: KeyboardContext): void {
         code: event.code,
       });
 
+      // Winnow's compact mailbox grammar: g then i/a/s/t. Keep the chord local to
+      // this listener so a partial chord never leaks into a text field or modal.
+      if (chordArmed) {
+        const canvasOwnsKey =
+          snap.status === "ready" &&
+          !keyContext.textEditing &&
+          !keyContext.composerOpen &&
+          !keyContext.overlayVisible &&
+          !keyContext.navigationVisible;
+        // Focus may have moved into Search or another modal since the `g`. Then the
+        // partial chord is abandoned and the key takes its normal route below, so a
+        // field keeps its characters and Escape still blurs or closes as usual.
+        const plainKey = !event.ctrlKey && !event.metaKey && !event.altKey;
+        if (canvasOwnsKey && plainKey) {
+          const destination = ({ i: "inbox", a: "archive", s: "settings", t: "trash" } as const)[event.key as "i" | "a" | "s" | "t"];
+          if (destination) {
+            event.preventDefault();
+            if (destination === "settings") s.setOverlay("settings");
+            else s.setMailbox(destination);
+            return;
+          }
+        }
+      }
+
       if (!command) {
         // An unbound key is swallowed outside a text field, so the OS does not
         // beep. This app is keyboard-first and a beep reads as broken. `Tab` is
@@ -244,6 +284,11 @@ export function useKeyboard(context: KeyboardContext): void {
       }
 
       switch (command.type) {
+        case "startNavigationChord":
+          navigationChordRef.current = window.setTimeout(() => {
+            navigationChordRef.current = null;
+          }, 1000);
+          break;
         case "moveSelection":
           extendAnchorRef.current = null;
           if (selectionRef.current.size > 0) setSelection(EMPTY_SELECTION);
