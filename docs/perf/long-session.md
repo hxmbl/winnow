@@ -56,24 +56,26 @@ HTML budget:
 
 | Messages | Hydrate | Heap after sync | After 300 opens | After pass 2 | After pass 3 | Plateau | Per open |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 5,000 | 17–20 ms | 18 MB | 31 MB | 34 MB | 34 MB | 0 KB | 19–20 ms |
-| 10,000 | 20–22 ms | 21 MB | 37 MB | 40 MB | 40 MB | 0 KB | 53–57 ms |
-| 25,000 | 56–68 ms | 30 MB | 54 MB | 57 MB | 57 MB | 0 KB | 133–164 ms |
+| 5,000 | 17–23 ms | 18–19 MB | 31–34 MB | 34–36 MB | 34–36 MB | 0 KB | 19–22 ms |
+| 10,000 | 17–22 ms | 21–22 MB | 37–39 MB | 40–42 MB | 40–42 MB | 0 KB | 52–57 ms |
+| 25,000 | 47–68 ms | 30–31 MB | 54–56 MB | 57–59 MB | 57–59 MB | 0 KB | 133–283 ms |
 
-Ranges cover repeated runs on the same machine; the heap figures were stable. The body
-cache settled at ~4.0 MB (63 entries) with >1,100 evictions at every size: the byte
-budget, not the mailbox size, sets the HTML footprint. Rapid navigation left the queue
-empty and the cache at 2.3 MB. The 400-message thread loaded 6 bodies: the opened
-message plus the capped slice.
+Ranges cover repeated runs on the same machine. Memory converges at every size, so the
+third pass is flat; per-open latency is the noisiest figure, with the 25k mailbox
+swinging most because a run collects more garbage. The body cache settled at ~4.0 MB
+(63 entries) with >1,100 evictions at every size: the byte budget, not the mailbox size,
+sets the HTML footprint. Rapid navigation left the queue empty and the cache at 2.3 MB.
+The 400-message thread loaded 6 bodies: the opened message plus the capped slice.
 
 **Reading the numbers**
 
-- The 13–24 MB between sync and 300 opens is plain text and attachment descriptors for
+- The 13–25 MB between sync and 300 opens is plain text and attachment descriptors for
   the messages opened, which `state.all` keeps for search and classification. It is a
   one-time cost per distinct message and the third pass is flat.
-- Per-open latency scales with mailbox size: ~19 ms at 5k, ~55 ms at 10k, ~150 ms at
-  25k. Most of that is the list/analysis pass each state change triggers, not the body
-  request itself. Worth a separate look if 25k-message accounts feel slow to navigate.
-- These are store-level numbers, not the app's process footprint. Use
-  `npm run footprint` on the real build for the WebKit side; this benchmark is about
-  retained JS objects and cache bounds.
+- Per-open latency scales with mailbox size: ~20 ms at 5k, ~55 ms at 10k and
+  150–280 ms at 25k. Most of that is the list/analysis pass each state change triggers,
+  not the body request itself. Worth a separate look if 25k-message accounts feel slow
+  to navigate.
+- These are store-level numbers, not the app's process footprint. Measuring the WebKit
+  side needs a process check on the real build (the sampler in #138 covers that); this
+  benchmark is about retained JS objects and cache bounds.

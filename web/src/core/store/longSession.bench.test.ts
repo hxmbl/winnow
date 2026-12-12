@@ -29,6 +29,19 @@ const TEXT_BYTES = 8 * 1024;
 const CACHE_BUDGET = 4 * 1024 * 1024;
 const OPEN_COUNT = 300;
 
+/**
+ * A fresh, flat HTML string for each message.
+ *
+ * Sharing one `filler` through concatenation would let V8 keep a rope over the same
+ * backing store, so a response retained after eviction would cost almost nothing and a
+ * leak could pass the plateau check. The buffer round-trip materializes a distinct
+ * string of the same length.
+ */
+function htmlFor(gmailId: string): string {
+  const html = `<p>${gmailId}</p><p>${"x".repeat(HTML_BYTES)}</p>`;
+  return Buffer.from(html, "utf16le").toString("utf16le");
+}
+
 const gc = (): void => {
   const collect = (globalThis as { gc?: () => void }).gc;
   collect?.();
@@ -62,11 +75,10 @@ function mailbox(count: number, threadOf: (index: number) => string = (index) =>
 
 function backendFor(emails: readonly Email[]): { backend: MailBackend; loads: string[] } {
   const loads: string[] = [];
-  const filler = "x".repeat(HTML_BYTES);
   const text = "y".repeat(TEXT_BYTES);
   const loaded = (gmailId: string): LoadedBody => ({
     body: `${text} ${gmailId}`,
-    bodyHtml: `<p>${gmailId}</p><p>${filler}</p>`,
+    bodyHtml: htmlFor(gmailId),
     attachments: [
       { id: `a-${gmailId}`, partId: "1", filename: "report.pdf", mimeType: "application/pdf", size: 2_000_000, inline: false },
       { id: `b-${gmailId}`, partId: "2", filename: "photo.jpg", mimeType: "image/jpeg", size: 1_000_000, inline: true },
@@ -83,7 +95,7 @@ function backendFor(emails: readonly Email[]): { backend: MailBackend; loads: st
     async sendReply() {},
     async fetchBody(gmailId) {
       loads.push(gmailId);
-      return `<p>${gmailId}</p><p>${filler}</p>`;
+      return htmlFor(gmailId);
     },
     async fetchAttachment() {
       return { bytes: new Uint8Array(0), filename: "a.bin", mimeType: "application/octet-stream" };
@@ -98,7 +110,11 @@ function backendFor(emails: readonly Email[]): { backend: MailBackend; loads: st
 
 async function settle(store: WinnowStore, timeoutMs = 10_000): Promise<void> {
   const started = Date.now();
-  while (store.bodyQueueStats.active + store.bodyQueueStats.pending > 0) {
+  const busy = (): boolean =>
+    store.bodyQueueStats.active + store.bodyQueueStats.pending > 0 ||
+    store.pendingBodies.size > 0 ||
+    store.bodyApplyTimer !== null;
+  while (busy()) {
     if (Date.now() - started > timeoutMs) throw new Error("body queue did not drain");
     await new Promise((resolve) => setTimeout(resolve, 1));
   }
@@ -124,8 +140,10 @@ describe.skipIf(!enabled)("long session memory bench", () => {
 
         try {
           await store.connect(backend, { email: "bench@example.com" });
-          await settle(store);
+          // Sync itself, before the post-sync unread prefetch and its 400 ms apply
+          // debounce: the debounce would otherwise dominate the hydrate number.
           const hydrateMs = Math.round(performance.now() - start);
+          await settle(store);
           const afterSync = heapBytes();
 
           // A metadata sync hydrates headers, not whole bodies: the unread prefetch may
