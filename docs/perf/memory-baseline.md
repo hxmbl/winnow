@@ -140,7 +140,7 @@ node scripts/memory-footprint.mjs --samples 12 --interval 5 --peak \
   --out /tmp/winnow-memory.csv
 
 # Web-content counters against the demo build
-node scripts/leaks.mjs
+npm run leaks
 ```
 
 To profile a second copy without touching the installed app, duplicate

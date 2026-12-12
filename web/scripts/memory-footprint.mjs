@@ -26,13 +26,30 @@ import { writeFileSync } from "node:fs";
 const args = process.argv.slice(2);
 const option = (name, fallback) => {
   const i = args.indexOf(`--${name}`);
-  return i >= 0 && args[i + 1] && !args[i + 1].startsWith("--") ? args[i + 1] : fallback;
+  if (i < 0) return fallback;
+  const value = args[i + 1];
+  // A present option with no operand (or followed by another option) is a mistake, not
+  // an absent option: failing here beats silently sampling with a default or null.
+  if (value === undefined || value.startsWith("--")) {
+    console.error(`--${name} needs a value`);
+    process.exit(2);
+  }
+  return value;
+};
+const numberOption = (name, fallback, { integer = false, min = 0 } = {}) => {
+  const raw = option(name, fallback);
+  const value = Number(raw);
+  if (!Number.isFinite(value) || value < min || (integer && !Number.isInteger(value))) {
+    console.error(`--${name} must be ${integer ? "an integer" : "a number"} of at least ${min} (got "${raw}")`);
+    process.exit(2);
+  }
+  return value;
 };
 const flag = (name) => args.includes(`--${name}`);
 
 const BUNDLE = option("bundle", "app.winnow.desktop");
-const SAMPLES = Number(option("samples", "6"));
-const INTERVAL = Number(option("interval", "5"));
+const SAMPLES = numberOption("samples", "6", { integer: true, min: 1 });
+const INTERVAL = numberOption("interval", "5", { min: 0.01 });
 const OUT = option("out", null);
 const PEAK = flag("peak");
 
