@@ -140,6 +140,20 @@ export async function chooseFromSelect(p, id, label) {
   await list.waitFor({ state: "detached", timeout: 5_000 });
 }
 
+/**
+ * Close Settings from wherever the run left focus inside it. Since `j`/`k` navigation
+ * landed (STRM-787), Escape from inside a category's controls climbs one level — back
+ * to the category list — instead of closing the sheet, so getting out can take two
+ * presses; from the list itself one is enough. Press Escape until the sheet is gone.
+ */
+export async function closeSettings(p) {
+  const dialog = p.locator('[role="dialog"][aria-label="Settings"]');
+  for (let press = 0; press < 3 && (await dialog.count()) > 0; press += 1) {
+    await p.keyboard.press("Escape");
+    await dialog.waitFor({ state: "detached", timeout: 2_000 }).catch(() => undefined);
+  }
+}
+
 async function openServer() {
   if (EXTERNAL) {
     console.log(`· using ${URL} (WINNOW_URL) — not starting a server`);
@@ -1618,7 +1632,7 @@ try {
     await page.keyboard.press(",");
     await page.waitForSelector('[role="dialog"]', { timeout: 5_000 });
     await chooseFromSelect(page, "sort-by", label);
-    await page.keyboard.press("Escape");
+    await closeSettings(page);
     await page.waitForTimeout(300);
   };
 
@@ -2079,9 +2093,11 @@ try {
     Boolean(document.querySelector('[role="dialog"]')?.contains(document.activeElement)),
   );
   check("Tab cycles inside settings rather than escaping to the page behind", trapped);
-  await page.keyboard.press("Escape");
-  await page.waitForTimeout(200);
-  check("Escape closes settings from inside it", (await page.locator('[role="dialog"]').count()) === 0);
+  await closeSettings(page);
+  check(
+    "Escape still gets out of settings from inside it, climbing a level at a time",
+    (await page.locator('[role="dialog"]').count()) === 0,
+  );
 
   // ── The composer ───────────────────────────────────────────────────────────
 
@@ -3313,7 +3329,14 @@ try {
   );
   await page.keyboard.press("Escape");
   await page.waitForTimeout(300);
-  check("Escape closes the settings sheet from inside it", (await page.locator('[role="dialog"]').count()) === 0);
+  check(
+    "Escape from the controls climbs to the category list, not out of Settings",
+    (await page.locator('[role="dialog"]').count()) === 1 &&
+      (await page.evaluate(() => document.activeElement?.getAttribute("role"))) === "tab",
+  );
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(300);
+  check("and a second Escape closes the settings sheet", (await page.locator('[role="dialog"]').count()) === 0);
   const imagePrefs = JSON.parse((await storage())["winnow.preferences.v1"] ?? "{}");
   check(
     "and the choice is persisted as a policy, not a flag",
@@ -3537,7 +3560,7 @@ try {
       JSON.parse((await storage())["winnow.preferences.v1"] ?? "{}").accentCustom === "#86B7EA",
     JSON.stringify(await themeState()),
   );
-  await page.keyboard.press("Escape");
+  await closeSettings(page);
   await page.waitForTimeout(200);
 
   // Before the bundle: answer every script but the boot one with an empty file, and see
@@ -3568,7 +3591,7 @@ try {
   await page.waitForTimeout(150);
   state = await themeState();
   check("System and Space restore the default", state.theme === "light" && state.accent === "space", JSON.stringify(state));
-  await page.keyboard.press("Escape");
+  await closeSettings(page);
   await page.waitForTimeout(200);
 
   await openMessage();
@@ -6734,7 +6757,7 @@ try {
     await toggle.click();
     await r.waitForTimeout(150);
     check("and turns off", (await toggle.getAttribute("aria-checked")) === "false");
-    await r.keyboard.press("Escape");
+    await closeSettings(r);
     await r.waitForTimeout(250);
     const offTarget = (await unreadIds())[0];
     const countOff = await inboxUnread();
@@ -8949,7 +8972,7 @@ try {
       await openSettingsCategory(c, "appearance");
       if (group === "mode") await chooseFromSelect(c, "theme-mode", label);
       else await c.locator(`[role="radiogroup"][data-picker="winnow-theme-${group}"] [role="radio"]`).filter({ hasText: label }).click();
-      await c.keyboard.press("Escape");
+      await closeSettings(c);
       await c.waitForTimeout(250);
     };
     const look = () =>

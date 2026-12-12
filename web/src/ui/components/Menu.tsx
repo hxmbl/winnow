@@ -8,7 +8,7 @@
  * Behaviour follows the WAI-ARIA menu pattern:
  *
  *   - `role="menu"` with `menuitem` children; focus moves to the first item on open.
- *   - ↑/↓ (wrapping), Home/End move; Enter/Space activate; → opens a submenu and ← or
+ *   - ↑/↓ and `k`/`j` (wrapping), Home/End move; Enter/Space activate; → opens a submenu and ← or
  *     Escape closes it, returning focus to its parent item.
  *   - Escape on the root closes everything and puts focus back on whatever opened the
  *     menu (`returnFocus`); so does activating an item. A click outside closes without
@@ -43,6 +43,7 @@ import { ChevronRight } from "lucide-react";
 import { anchorFromElement, placeMenu, type MenuAnchor, type MenuEntry } from "../menuPlacement";
 import { Icon } from "./Icon";
 import { usePhoneLayout } from "../usePhoneLayout";
+import { jkArrow } from "../jkKeys";
 
 export type { MenuAnchor, MenuEntry };
 
@@ -178,7 +179,8 @@ export function Menu({ items, anchor, label, onClose, returnFocus, side = "below
     // A submenu's keys are its own; do not let them reach this level.
     if (event.target instanceof Element && event.target.closest("[role='menu']") !== ref.current) return;
     const index = currentIndex();
-    switch (event.key) {
+    // `j` and `k` are the arrows (STRM-787).
+    switch (jkArrow(event)) {
       case "ArrowDown":
         focusAt(index + 1);
         break;

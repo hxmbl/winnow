@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { countAllFilters, matchesBuiltin, matchesFilter, rankFilters } from "./filters";
+import { countAllFilters, countAllFiltersDetailed, matchesBuiltin, matchesFilter, rankFilters } from "./filters";
 import { classifyAll } from "./classify";
 import { buildUserProfile, EMPTY_PROFILE, type UserProfile } from "../model/profile";
 import {
@@ -762,6 +762,27 @@ describe("countAllFilters", () => {
     // …and nothing outside the catalog: a bucket invented by a count would show
     // up as an extra key here.
     expect(counted.size).toBe(BUILTIN_FILTERS.length);
+  });
+});
+
+describe("countAllFiltersDetailed", () => {
+  it("matches countAllFilters for messages and conversations in one pass", () => {
+    const detailed = countAllFiltersDetailed(inbox, signals, profile);
+    const messages = countAllFilters(inbox, signals, profile, undefined, "messages");
+    const conversations = countAllFilters(inbox, signals, profile, undefined, "conversations");
+    expect(detailed.messages).toEqual(messages);
+    expect(detailed.conversations).toEqual(conversations);
+  });
+
+  it("fills the same memo shape as countAllFilters", () => {
+    const memo: Parameters<typeof countAllFilters>[3] = new WeakMap();
+    const detailed = countAllFiltersDetailed(inbox, signals, profile, memo);
+    const one = inbox[0]!;
+    const cached = memo!.get(one);
+    expect(cached).toBeDefined();
+    expect(cached?.profile).toBe(profile);
+    expect(Array.isArray(cached?.ids)).toBe(true);
+    expect(detailed.messages.size).toBeGreaterThan(0);
   });
 });
 
