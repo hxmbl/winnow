@@ -1788,6 +1788,79 @@ describe("metadata-first bodies", () => {
     await open;
   });
 
+  it("promotes a message that was already queued as prefetch when it is opened", async () => {
+    const emails = metadataOnly(40).map((email) => ({ ...email, unread: false }));
+    const store = new WinnowStore();
+    const { backend, loads } = lazyBackend(emails);
+    const gates: (() => void)[] = [];
+    const inner = backend.loadMessage!;
+    backend.loadMessage = async (gmailId) => {
+      loads.push(gmailId);
+      await new Promise<void>((resolve) => gates.push(resolve));
+      return inner(gmailId);
+    };
+    await store.connect(backend, { email: "user@example.com" });
+
+    // Open one message, which queues its neighbours as prefetch; then find one of those
+    // queued neighbours and open it before it has started.
+    const opened = emails[20]!;
+    store.select(opened.id);
+    const opening = store.loadBody(opened.id);
+    const queued = [...store.bodyTags.entries()].find(([id]) => !loads.includes(emails.find((e) => e.id === id)!.gmailId));
+    expect(queued).toBeDefined();
+    const [queuedId] = queued!;
+
+    const promoted = store.loadBody(queuedId);
+    expect(store.bodyQueueStats.pendingHigh).toBeGreaterThanOrEqual(1);
+
+    // Closing the reader drops the old window; the promoted open no longer belongs to it.
+    store.closeReader();
+    while (gates.length > 0 || !store.hasLoadedBody(queuedId) || !store.hasLoadedBody(opened.id)) {
+      gates.shift()?.();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+    await Promise.all([opening, promoted]);
+
+    const gmailId = emails.find((email) => email.id === queuedId)!.gmailId;
+    expect(loads.filter((id) => id === gmailId)).toHaveLength(1);
+  });
+
+  it("does not let a cancelled request remove its replacement's in-flight entry", async () => {
+    const emails = metadataOnly(40).map((email) => ({ ...email, unread: false }));
+    const store = new WinnowStore();
+    const { backend, loads } = lazyBackend(emails);
+    const gates: (() => void)[] = [];
+    const inner = backend.loadMessage!;
+    backend.loadMessage = async (gmailId) => {
+      loads.push(gmailId);
+      await new Promise<void>((resolve) => gates.push(resolve));
+      return inner(gmailId);
+    };
+    await store.connect(backend, { email: "user@example.com" });
+
+    store.select(emails[20]!.id);
+    const opening = store.loadBody(emails[20]!.id);
+    const queued = [...store.bodyTags.entries()].find(([id]) => !loads.includes(emails.find((e) => e.id === id)!.gmailId));
+    expect(queued).toBeDefined();
+    const [queuedId] = queued!;
+
+    // Closing drops the queued request and rejects it; reopening in the same turn
+    // registers a replacement for the same message.
+    store.closeReader();
+    const replacement = store.loadBody(queuedId);
+    // Let the cancelled request run its cleanup before the replacement settles.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    void store.loadBody(queuedId);
+
+    while (gates.length > 0 || !store.hasLoadedBody(queuedId)) {
+      gates.shift()?.();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+    await Promise.all([opening, replacement]);
+    const gmailId = emails.find((email) => email.id === queuedId)!.gmailId;
+    expect(loads.filter((id) => id === gmailId)).toHaveLength(1);
+  });
+
   it("bounds the queue when a burst asks for more bodies than it can hold", async () => {
     const emails = metadataOnly(BODY_QUEUE_CAPACITY * 3).map((email) => ({ ...email, unread: false }));
     const store = new WinnowStore();

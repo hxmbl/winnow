@@ -13,7 +13,19 @@ const PREFETCH_INBOX_TAG = "prefetch-inbox:";
 
   export function loadBody(store: WinnowStore, id: number, priority: Priority = "high", tag?: string): Promise<void> {
     const existing = store.bodyInFlight.get(id);
-    if (existing) return existing;
+    if (existing) {
+      if (priority === "high") {
+        // The reader wants this one now. If it is still waiting as prefetch, promote it
+        // out of the old window so the swap below cannot drop the message on screen.
+        const queued = store.bodyTags.get(id);
+        if (queued !== undefined) {
+          store.bodyQueue.promote(queued.tag);
+          if (store.bodyTags.get(id) === queued) store.bodyTags.delete(id);
+        }
+        prefetchAround(store, id);
+      }
+      return existing;
+    }
     if (store.bodyChecked.has(id)) {
       if (priority === "high") prefetchAround(store, id);
       return Promise.resolve();
@@ -28,7 +40,8 @@ const PREFETCH_INBOX_TAG = "prefetch-inbox:";
     const whole = !isBodyLoaded(email) && backend.loadMessage !== undefined;
 
     store.bodyFailed.delete(id);
-    const request = (async () => {
+    let request!: Promise<void>;
+    request = (async () => {
       try {
         if (whole) {
           const loaded = await store.bodyQueue.push(() => backend.loadMessage!(email.gmailId), priority, tag);
@@ -55,12 +68,17 @@ const PREFETCH_INBOX_TAG = "prefetch-inbox:";
         store.notify();
         return;
       } finally {
-        store.bodyInFlight.delete(id);
+        const tagged = store.bodyTags.get(id);
+        if (tagged?.request === request) store.bodyTags.delete(id);
+        // Only the request that owns the entry may clear it: a window swap can have
+        // registered a replacement for the same message in the meantime.
+        if (store.bodyInFlight.get(id) === request) store.bodyInFlight.delete(id);
       }
       store.notify();
     })();
 
     store.bodyInFlight.set(id, request);
+    if (tag !== undefined) store.bodyTags.set(id, { tag, request });
     if (priority === "high") prefetchAround(store, id);
     return request;
   }
@@ -134,7 +152,9 @@ const PREFETCH_INBOX_TAG = "prefetch-inbox:";
   export function cancelPrefetchWindow(store: WinnowStore): void {
     for (const tag of store.bodyQueue.dropTagged(PREFETCH_AROUND_TAG)) {
       const id = Number(tag.slice(tag.lastIndexOf(":") + 1));
-      if (Number.isFinite(id)) store.bodyInFlight.delete(id);
+      if (!Number.isFinite(id)) continue;
+      store.bodyInFlight.delete(id);
+      store.bodyTags.delete(id);
     }
   }
 
@@ -143,6 +163,7 @@ const PREFETCH_INBOX_TAG = "prefetch-inbox:";
     store.stopOffline();
     store.bodyQueue.clear();
     store.pendingBodies.clear();
+    store.bodyTags.clear();
     if (store.bodyApplyTimer !== null) clearTimeout(store.bodyApplyTimer);
     store.bodyApplyTimer = null;
   }

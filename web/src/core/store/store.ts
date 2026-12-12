@@ -235,6 +235,9 @@ export class WinnowStore {
   /** In-flight body fetches, so opening the same message twice asks once. */
   /** @internal Coalesces duplicate body requests and lets offline storage await them. */
   bodyInFlight = new Map<number, Promise<void>>();
+  /** Speculative tags for queued body work, so an open can promote its own request. */
+  /** @internal */
+  bodyTags = new Map<number, { tag: string; request: Promise<void> }>();
   /** Bodies whose last fetch failed. Not an answer (opening again retries), but the reader stops saying "Loading". */
   /** @internal Body fetches that may be retried on the next open. */
   bodyFailed = new Set<number>();
@@ -1687,7 +1690,7 @@ export class WinnowStore {
       });
       this.markOpenedRead();
     } else {
-      this.set({ selectedId: null });
+      this.closeReader();
     }
   }
 
@@ -1756,7 +1759,8 @@ export class WinnowStore {
    * cleared — "all mail from" should not be narrowed by whatever was typed before.
    */
   showSender(sender: string): void {
-    this.set({ searchQuery: "", selectedId: null, cursorIndex: NO_CURSOR });
+    this.closeReader({ dropCursor: true });
+    this.set({ searchQuery: "" });
     this.setFilters([senderFilter(sender)]);
   }
 
@@ -2289,6 +2293,7 @@ export class WinnowStore {
     this.bodyChecked = new Set();
     this.bodyFailed = new Set();
     this.bodyInFlight = new Map();
+    this.bodyTags = new Map();
     this.draftsGeneration += 1;
     const filters = (saved.activeFilters ?? [])
       .map(parseFilterKey)
@@ -2428,6 +2433,7 @@ export class WinnowStore {
     this.bodyChecked = new Set();
     this.bodyFailed = new Set();
     this.bodyInFlight = new Map();
+    this.bodyTags = new Map();
     this.draftsGeneration += 1;
 
     // Park the background ticker *before* dropping the backend: on the desktop it is a

@@ -192,6 +192,57 @@ describe("TaskQueue", () => {
     await expect(opened).resolves.toBe("opened");
   });
 
+  it("never rejects an opened message when the pending slots are all opens", async () => {
+    const queue = new TaskQueue(1, 1);
+    const gate = deferred();
+    const running = queue.push(async () => {
+      await gate.promise;
+    });
+    const older = queue.push(async () => "older", "high");
+    const newer = queue.push(async () => "newer", "high");
+
+    // The reader has moved on: the older open goes, the newest stays queued.
+    await expect(older).rejects.toBeInstanceOf(TaskCancelled);
+    expect(queue.stats).toMatchObject({ pendingHigh: 1, pendingLow: 0 });
+    gate.resolve();
+    await running;
+    await expect(newer).resolves.toBe("newer");
+  });
+
+  it("promotes queued prefetch out of its window and to the front", async () => {
+    const queue = new TaskQueue(1, 10);
+    const gate = deferred();
+    const order: string[] = [];
+    const running = queue.push(async () => {
+      await gate.promise;
+    });
+    const first = queue.push(async () => void order.push("first"), "low", "prefetch:1");
+    const target = queue.push(async () => void order.push("target"), "low", "prefetch-around:2:7");
+    const last = queue.push(async () => void order.push("last"), "low", "prefetch:3");
+
+    expect(queue.promote("prefetch-around:2:7")).toBe(true);
+    expect(queue.stats).toMatchObject({ pendingHigh: 1, pendingLow: 2 });
+    // A window swap no longer owns the promoted job.
+    expect(queue.dropTagged("prefetch-around:")).toEqual([]);
+
+    gate.resolve();
+    await Promise.all([running, first, target, last]);
+    expect(order).toEqual(["target", "first", "last"]);
+  });
+
+  it("does not promote work that is already running", async () => {
+    const queue = new TaskQueue(1, 2);
+    const gate = deferred();
+    const running = queue.push(async () => {
+      await gate.promise;
+    }, "low", "prefetch:1");
+
+    expect(queue.promote("prefetch:1")).toBe(false);
+    expect(queue.stats).toMatchObject({ active: 1, pendingHigh: 0, pendingLow: 0 });
+    gate.resolve();
+    await running;
+  });
+
   it("drops only queued jobs with a matching tag", async () => {
     const queue = new TaskQueue(1, 10);
     const gate = deferred();
