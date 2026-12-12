@@ -243,6 +243,25 @@ describe("TaskQueue", () => {
     await running;
   });
 
+  it("moves a reopened opened-message job ahead of opens queued after it", async () => {
+    const queue = new TaskQueue(1, 10);
+    const gate = deferred();
+    const order: string[] = [];
+    const running = queue.push(async () => {
+      await gate.promise;
+    });
+    const first = queue.push(async () => void order.push("first"), "high", "open:1");
+    const second = queue.push(async () => void order.push("second"), "high", "open:2");
+
+    // Newer opens are unshifted, so `second` is ahead of `first`. Reopening the first
+    // message keeps its queue identity and brings it back to the front.
+    expect(queue.promote("open:1", "open:1")).toBe(true);
+    expect(queue.stats).toMatchObject({ pendingHigh: 2, pendingLow: 0 });
+    gate.resolve();
+    await Promise.all([running, first, second]);
+    expect(order).toEqual(["first", "second"]);
+  });
+
   it("drops only queued jobs with a matching tag", async () => {
     const queue = new TaskQueue(1, 10);
     const gate = deferred();

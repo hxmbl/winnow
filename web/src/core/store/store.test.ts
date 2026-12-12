@@ -1861,6 +1861,43 @@ describe("metadata-first bodies", () => {
     expect(loads.filter((id) => id === gmailId)).toHaveLength(1);
   });
 
+  it("moves a reopened message ahead of opens queued after it", async () => {
+    const emails = metadataOnly(40).map((email) => ({ ...email, unread: false }));
+    const store = new WinnowStore();
+    const { backend, loads } = lazyBackend(emails);
+    const gates: (() => void)[] = [];
+    const inner = backend.loadMessage!;
+    backend.loadMessage = async (gmailId) => {
+      loads.push(gmailId);
+      await new Promise<void>((resolve) => gates.push(resolve));
+      return inner(gmailId);
+    };
+    await store.connect(backend, { email: "user@example.com" });
+
+    const [first, second, third, fourth] = [emails[20]!, emails[10]!, emails[30]!, emails[31]!];
+    const requests = [
+      store.loadBody(first.id),
+      store.loadBody(second.id),
+      store.loadBody(third.id),
+      store.loadBody(fourth.id),
+    ];
+    // Two slots are busy (the first open and its prefetch); the third and fourth opens
+    // are waiting. Reopening the third must put it back in front of the fourth.
+    expect(loads).toContain(first.gmailId);
+    expect(loads).not.toContain(third.gmailId);
+    requests.push(store.loadBody(third.id));
+
+    let settled = 0;
+    for (const request of requests) void request.finally(() => (settled += 1));
+    while (settled < requests.length) {
+      gates.shift()?.();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+    await Promise.all(requests);
+
+    expect(loads.indexOf(third.gmailId)).toBeLessThan(loads.indexOf(fourth.gmailId));
+  });
+
   it("bounds the queue when a burst asks for more bodies than it can hold", async () => {
     const emails = metadataOnly(BODY_QUEUE_CAPACITY * 3).map((email) => ({ ...email, unread: false }));
     const store = new WinnowStore();

@@ -10,17 +10,22 @@ const BODY_APPLY_DELAY_MS = 400;
 /** Tags group reproducible queued work so a new window or a closed reader can drop it. */
 const PREFETCH_AROUND_TAG = "prefetch-around:";
 const PREFETCH_INBOX_TAG = "prefetch-inbox:";
+/** A stable queue identity for an opened message, so reopening it can move it ahead. */
+const OPEN_TAG = "open:";
 
   export function loadBody(store: WinnowStore, id: number, priority: Priority = "high", tag?: string): Promise<void> {
     const existing = store.bodyInFlight.get(id);
     if (existing) {
       if (priority === "high") {
-        // The reader wants this one now. If it is still waiting as prefetch, promote it
-        // out of the old window so the swap below cannot drop the message on screen.
+        // The reader wants this one now. If it is still waiting, move it in front of
+        // opens that came after it and out of any prefetch window, so a swap cannot
+        // drop the message on screen. A running request is left alone.
         const queued = store.bodyTags.get(id);
         if (queued !== undefined) {
-          store.bodyQueue.promote(queued.tag);
-          if (store.bodyTags.get(id) === queued) store.bodyTags.delete(id);
+          const openTag = `${OPEN_TAG}${id}`;
+          if (store.bodyQueue.promote(queued.tag, openTag)) {
+            store.bodyTags.set(id, { tag: openTag, request: existing });
+          }
         }
         prefetchAround(store, id);
       }
@@ -40,18 +45,21 @@ const PREFETCH_INBOX_TAG = "prefetch-inbox:";
     const whole = !isBodyLoaded(email) && backend.loadMessage !== undefined;
 
     store.bodyFailed.delete(id);
+    // An opened message keeps a stable queue identity so reopening it can move it to
+    // the front; prefetch keeps the caller's window tag so a swap can drop it.
+    const queueTag = tag ?? (priority === "high" ? `${OPEN_TAG}${id}` : undefined);
     let request!: Promise<void>;
     request = (async () => {
       try {
         if (whole) {
-          const loaded = await store.bodyQueue.push(() => backend.loadMessage!(email.gmailId), priority, tag);
+          const loaded = await store.bodyQueue.push(() => backend.loadMessage!(email.gmailId), priority, queueTag);
           // Signed out (or switched account) while it was on the wire: not ours to keep.
           if (store.backend !== backend) return;
           store.bodyChecked.add(id);
           if (loaded.bodyHtml !== undefined) store.bodies.set(id, loaded.bodyHtml);
           applyLoadedBody(store, id, loaded, priority === "high");
         } else {
-          const bodyHtml = await store.bodyQueue.push(() => backend.fetchBody(email.gmailId), priority, tag);
+          const bodyHtml = await store.bodyQueue.push(() => backend.fetchBody(email.gmailId), priority, queueTag);
           if (store.backend !== backend) return;
           store.bodyChecked.add(id);
           if (bodyHtml !== undefined) store.bodies.set(id, bodyHtml);
@@ -78,7 +86,7 @@ const PREFETCH_INBOX_TAG = "prefetch-inbox:";
     })();
 
     store.bodyInFlight.set(id, request);
-    if (tag !== undefined) store.bodyTags.set(id, { tag, request });
+    if (queueTag !== undefined) store.bodyTags.set(id, { tag: queueTag, request });
     if (priority === "high") prefetchAround(store, id);
     return request;
   }

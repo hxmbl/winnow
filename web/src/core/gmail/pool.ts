@@ -194,17 +194,25 @@ export class TaskQueue {
   }
 
   /**
-   * Turn queued work into an opened-message request: move the job with this exact tag
-   * to the front of the high queue and clear its tag, so a window swap cannot cancel it
-   * and the reader does not wait behind stale opens. Returns false when it is already
-   * running (nothing to promote; a running job is never cancelled) or gone.
+   * Move a queued job to the front of the high queue and give it `nextTag` (or clear
+   * its tag). Used both to turn queued prefetch into an opened-message request, so a
+   * window swap cannot cancel it, and to bring a reopened message back in front of
+   * opens that came after it. Returns false when the job is already running or gone;
+   * a running request is never reordered or cancelled.
    */
-  promote(tag: string): boolean {
-    const index = this.low.findIndex((job) => job.tag === tag);
-    if (index < 0) return false;
-    const [job] = this.low.splice(index, 1);
-    job!.tag = undefined;
-    job!.priority = "high";
+  promote(tag: string, nextTag?: string): boolean {
+    const lowAt = this.low.findIndex((job) => job.tag === tag);
+    if (lowAt >= 0) {
+      const [job] = this.low.splice(lowAt, 1);
+      job!.tag = nextTag;
+      job!.priority = "high";
+      this.high.unshift(job!);
+      return true;
+    }
+    const highAt = this.high.findIndex((job) => job.tag === tag);
+    if (highAt < 0) return false;
+    const [job] = this.high.splice(highAt, 1);
+    job!.tag = nextTag;
     this.high.unshift(job!);
     return true;
   }
