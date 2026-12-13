@@ -19,7 +19,8 @@
     "tauri:dev": "cd ../native && cargo tauri dev",
     "tauri:build": "node scripts/bundle.mjs",
     "proxy": "node --experimental-strip-types ../proxy/server.ts",
-    "lint:proxy": "cd .. && web/node_modules/.bin/oxlint --config .oxlintrc.proxy.json proxy"
+    "lint:proxy": "cd .. && web/node_modules/.bin/oxlint --config .oxlintrc.proxy.json proxy",
+    "bench:memory": "NODE_OPTIONS=--expose-gc WINNOW_BENCH=1 vitest run src/core/store/longSession.bench.test.ts"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.13.0",
