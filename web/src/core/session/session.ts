@@ -1861,8 +1861,9 @@ export class GmailSession {
 
       async fetchBody(gmailId) {
         // One request, for one message, when someone opens it. The store keeps the
-        // HTML body for a recent window precisely so this is rare — see
-        // `BODY_RETENTION` — and a message saved offline costs none at all.
+        // HTML body for a recent window under a byte budget precisely so this is rare —
+        // see `BODY_RETENTION` and `BodyCache` — and a message saved offline costs none
+        // at all.
         const stored = offline ? await offline.getBody(gmailId).catch(() => null) : null;
         if (stored) return stored.bodyHtml;
         return client.messageBodyHtml(gmailId);
