@@ -18,7 +18,8 @@ import { isBodyLoaded, withCode, type Email } from "../../model/email";
  * The plain-text `body` is kept unconditionally, which is load-bearing: `contentBag`
  * is `subject + body`, so every keyword the classifier matches is still there.
  * Bounding `bodyHtml` costs one request when an old message is opened and costs the
- * classifier nothing. 500 keeps ordinary reading fetch-free, at ~1.2MB resident.
+ * classifier nothing. 500 keeps ordinary reading fetch-free, at ~1.2MB resident; the
+ * `BodyCache` byte budget is the harder bound for unusually large bodies.
  */
 export const BODY_RETENTION = 500;
 

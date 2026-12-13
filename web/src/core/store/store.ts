@@ -57,6 +57,7 @@ import { type FilterReason } from "../learn/filterExplain";
 import { DEMO_ACCOUNT, DEMO_NOW } from "../data/demo";
 import { TaskQueue, type Priority, type TaskQueueStats } from "../gmail/pool";
 import { keyedStorage, type KeyedStorage } from "./keyedStorage";
+import { BodyCache, DEFAULT_BODY_CACHE_BUDGET_BYTES, type BodyCacheStats } from "./bodyCache";
 import {
   getEmailNicknames,
   type EmailNicknames,
@@ -213,14 +214,16 @@ export class WinnowStore {
   noticeWatch = new Map<string, Set<string>>();
   /** The demo's address book, restored whenever the demo is. */
   private readonly seedContacts: readonly GoogleContact[];
+  /** How many bytes of resident HTML the body cache may hold. */
+  private readonly bodyCacheBudgetBytes: number;
 
   /**
-   * Resident HTML bodies, by message id. Bounded by `BODY_RETENTION`, and held apart
-   * from `state.all` so attaching one cannot change `all`'s identity — see
-   * `partitionBodies`.
+   * Resident HTML bodies, by message id. Bounded by bytes, least-recently-used first,
+   * and held apart from `state.all` so attaching one cannot change `all`'s identity —
+   * see `partitionBodies`.
    */
   /** @internal Resident HTML bodies, managed by sync and body features. */
-  bodies = new Map<number, string>();
+  bodies: BodyCache;
 
   /**
    * Messages whose body has been resolved either way.
@@ -335,6 +338,8 @@ export class WinnowStore {
   scheduleBase: readonly ScheduledSend[];
 
   constructor(options: StoreOptions = {}) {
+    this.bodyCacheBudgetBytes = options.bodyCacheBudgetBytes ?? DEFAULT_BODY_CACHE_BUDGET_BYTES;
+    this.bodies = this.newBodyCache();
     this.snoozeSlot = keyedStorage("snooze", options.storage);
     this.scheduleSlot = keyedStorage("scheduledSend", options.storage);
     this.backend = options.backend;
@@ -2128,6 +2133,31 @@ export class WinnowStore {
     return bodiesFeature.loadBody(this, id, priority);
   }
 
+  /** A fresh body cache with this store's budget and eviction bookkeeping. */
+  private newBodyCache(entries?: Iterable<readonly [number, string]>): BodyCache {
+    return new BodyCache(entries, {
+      budgetBytes: this.bodyCacheBudgetBytes,
+      onEvict: (id) => {
+        // An evicted HTML body is no longer settled: reopening it must ask again (and
+        // will hit the offline cache first). `bodyFailed` goes too, so it can retry.
+        this.bodyChecked.delete(id);
+        this.bodyFailed.delete(id);
+      },
+    });
+  }
+
+  /** Replace the resident HTML bodies after a sync. @internal */
+  replaceBodies(entries: Iterable<readonly [number, string]>): void {
+    // Partition order is newest first; the cache treats the last insertion as the most
+    // recent, so a budget squeeze drops the oldest mail rather than what was just read.
+    this.bodies = this.newBodyCache([...entries].reverse());
+  }
+
+  /** Body-cache entries, bytes, budget and eviction count, for profiling. */
+  get bodyCacheStats(): BodyCacheStats {
+    return this.bodies.stats();
+  }
+
   /** Body-prefetch queue depth and concurrency, for profiling. */
   get bodyQueueStats(): TaskQueueStats {
     return this.bodyQueue.stats;
@@ -2289,7 +2319,7 @@ export class WinnowStore {
     this.pendingConnect = null;
     this.dropUndo();
     this.dropBodyWork();
-    this.bodies = new Map();
+    this.bodies = this.newBodyCache();
     this.bodyChecked = new Set();
     this.bodyFailed = new Set();
     this.bodyInFlight = new Map();
@@ -2429,7 +2459,7 @@ export class WinnowStore {
     this.dropBodyWork();
     // The resident bodies are the account's mail in memory. A sync would replace them on
     // the next sign-in, but until then they would sit in the heap of a signed-out app.
-    this.bodies = new Map();
+    this.bodies = this.newBodyCache();
     this.bodyChecked = new Set();
     this.bodyFailed = new Set();
     this.bodyInFlight = new Map();

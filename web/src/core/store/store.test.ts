@@ -1256,13 +1256,16 @@ describe("body retention", () => {
   }
 
   /** A connected store over a mailbox of `n`, with every message carrying HTML. */
-  async function storeOver(n: number) {
+  async function storeOver(n: number, bodyCacheBudgetBytes?: number) {
     const { backend, calls } = bigBackend(n);
-    const store = new WinnowStore();
+    const store = new WinnowStore(bodyCacheBudgetBytes === undefined ? {} : { bodyCacheBudgetBytes });
     store.attach({ backend });
     await store.connect(backend, { email: "a@b.example" });
     return { store, calls };
   }
+
+  /** The bytes a cached body costs, matching the cache's UTF-16 accounting. */
+  const bodyBytes = (html: string) => html.length * 2;
 
   /** The oldest message — outside the retention window. */
   function oldestOf(store: WinnowStore): Email {
@@ -1320,6 +1323,47 @@ describe("body retention", () => {
     await store.loadBody(target.id);
 
     expect(store.getSnapshot().view.selected?.bodyHtml).toContain("fetched body");
+  });
+
+  it("bounds resident HTML by bytes and keeps the newest", async () => {
+    // The count window alone cannot hold a budget: a handful of huge newsletters weigh
+    // more than thousands of replies. The cache therefore drops the oldest mail first.
+    const budget = bodyBytes("<p>body 0</p>") * 2;
+    const { store } = await storeOver(50, budget);
+
+    expect([...store.bodies.keys()].sort((a, b) => a - b)).toEqual([1, 2]);
+    expect(store.bodyCacheStats).toMatchObject({
+      entries: 2,
+      budgetBytes: budget,
+      evictions: 48,
+    });
+    expect(store.bodyCacheStats.bytes).toBeLessThanOrEqual(budget);
+  });
+
+  it("reloads an evicted body when it is opened again", async () => {
+    const budget = bodyBytes("<p>body 0</p>") * 2;
+    const { store, calls } = await storeOver(50, budget);
+    const evicted = oldestOf(store);
+    expect(store.hasLoadedBody(evicted.id)).toBe(false);
+
+    await store.loadBody(evicted.id);
+
+    expect(calls.filter((c) => c.method === "fetchBody" && c.args[0] === evicted.gmailId)).toHaveLength(1);
+    expect(store.bodies.get(evicted.id)).toBe(`<p>fetched body for ${evicted.gmailId}</p>`);
+    expect(store.hasLoadedBody(evicted.id)).toBe(true);
+  });
+
+  it("counts a read as recent, so it survives the next eviction", async () => {
+    const budget = bodyBytes("<p>body 0</p>") * 2;
+    const { store } = await storeOver(50, budget);
+    const [oldest, newer] = [...store.bodies.keys()];
+
+    store.bodies.get(oldest!); // touching the older entry makes the newer one the LRU
+    store.bodies.set(99, "<p>extra</p>");
+
+    expect(store.bodies.has(oldest!)).toBe(true);
+    expect(store.bodies.has(newer!)).toBe(false);
+    expect(store.bodies.has(99)).toBe(true);
   });
 
   it("forgets resident bodies on sign-out", async () => {

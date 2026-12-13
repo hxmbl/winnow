@@ -79,8 +79,10 @@ const PROGRESS_NOTIFY_MS = 500;
       // Replaced wholesale rather than merged: a sync is a fresh reading, and a body
       // resident for a message that has since left is memory nobody is using. Bodies
       // loaded *during* the sync are in the cache, so they are in `result.emails` too.
-      store.bodies = bodies;
+      // The settled set goes first: filling a smaller byte budget evicts bodies, and the
+      // eviction callback has to be able to take those ids back out of it.
       store.bodyChecked = checked;
+      store.replaceBodies(bodies);
       store.bodyFailed = new Set();
 
       store.set({

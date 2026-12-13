@@ -220,6 +220,11 @@ export type StoreOptions = {
   onPersist?: (patch: PersistPatch) => void;
   /** Called when the learning weights change, so the inbox can reclassify. */
   onWeightsChanged?: (model: LearningModel) => void;
+  /**
+   * How many bytes of resident HTML the body cache may hold. Defaults to
+   * `DEFAULT_BODY_CACHE_BUDGET_BYTES`; tests and profiling set it smaller.
+   */
+  bodyCacheBudgetBytes?: number;
 };
 
 /** One account as the switcher shows it. */
