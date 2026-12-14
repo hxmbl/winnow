@@ -17,15 +17,20 @@ adds. See `native/README.md`, "Cutting a release".
 ### Added
 
 - `j` and `k` now move down and up everywhere the arrow keys walk a list: the sidebar, popover menus, the account switcher, and Settings' category list, option cards and dropdowns. In Settings, Enter steps into a category's controls and Escape climbs back to the category list instead of closing Settings (STRM-787).
+- Gmail-style `g` shortcuts: press `g` then `i`, `a`, `s` or `t` to jump to Inbox, Archive, Settings or Trash.
+- Promotional emails now show the Promos icon on their row, like urgent, security and important mail (STRM-803).
+- Verification-code detection now finds mixed letter-digit codes near a keyword, and letter-prefixed codes like `VW - 123456`, copying the prefix and hyphen too (STRM-853, STRM-841).
 
 ### Changed
 
 - A large mailbox feels quicker: the filter rail is counted in one pass instead of two, mailbox unread counts in one pass instead of six, and search no longer rebuilds its index when you move between conversations (STRM-844, STRM-845, STRM-846).
-- Updated rustls to 0.23.48, the Tauri dialog, fs and window-state plugins, tauri-build, sha2, the Windows bindings (0.101) and the Android keyring store (2.0), the Kotlin Gradle plugin (2.5.0), the Tauri JS API, Vite, Playwright, Oxlint and Lucide icons.
+- Winnow uses less memory on big mailboxes: background body prefetching is capped and drops windows you've scrolled past, the message you open is always fetched first, and cached email bodies are held to a byte budget, evicting the least recently used (STRM-823, STRM-822).
+- Updated rustls to 0.23.48, the Tauri dialog, fs and window-state plugins, tauri-build, sha2, the Windows bindings (0.101) and the Android keyring store (2.0), the Kotlin Gradle plugin (2.5.0), the Tauri JS API, Vite, Playwright, Oxlint and Lucide icons, and moved serde and pin-project-lite off yanked versions.
 
 ### Fixed
 
 - Release publishing now fails closed when updater targets, signatures, schema, or release assets are incomplete; reduced-platform updater releases require explicit configuration and are shown as reduced support (STRM-775).
+- Source-code line numbers in review or build emails (`engine.rs, lines 1712-1720`) are no longer offered as verification codes (STRM-871).
 
 ### Security
 
