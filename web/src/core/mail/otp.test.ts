@@ -31,6 +31,9 @@ describe("detectCode: finds the code", () => {
     ["the snippet only, with a nearby keyword", "Sign in to Acme", "Hi! 734021 Use this to finish signing in.", "734021"],
     ["eight digits grouped 4-4", "Login", "Your login code is 4189 0211", "41890211"],
     ["a real code when the email also mentions a source file", "Your verification code", "Your verification code is 418902. See src/app.ts for context.", "418902"],
+    ["a grouped code introduced as being on a line", "Verification", "Enter the code on this line: 418 902", "418902"],
+    ["a code whose prefix is LINE", "Sign in", "Your code is LINE - 123456", "LINE-123456"],
+    ["digit groups on separate lines are not joined", "Verification", "Your verification code is 1234\n5678 for the second device", "1234"],
   ];
   for (const [name, subject, text, code] of cases) {
     it(name, () => expect(detectCode(subject, text)).toBe(code));
