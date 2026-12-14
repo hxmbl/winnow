@@ -30,13 +30,13 @@ const KEYWORD =
 
 /** A number introduced as one of these is an identifier, not a code. */
 const IDENTIFIER_BEFORE =
-  /(?:order|tracking|track|invoice|receipt|reference|ref|account|acct|case|ticket|booking|reservation|flight|seat|gate|room|phone|tel|mobile|call|fax|zip|postcode|postal|po box|customer|member|policy|serial|model|item|sku|parcel|shipment|package|transaction|id)\s*(?:number|no\.?|num|#|id)?\s*(?:is|was)?\s*[:#–—-]?\s*$/i;
+  /(?:order|tracking|track|invoice|receipt|reference|ref|account|acct|case|ticket|booking|reservation|flight|seat|gate|room|phone|tel|mobile|call|fax|zip|postcode|postal|po box|customer|member|policy|serial|model|item|sku|parcel|shipment|package|transaction|\bid\b)\s*(?:number|no\.?|num|#|id)?\s*(?:is|was)?\s*[:#–—-]?\s*$/i;
 
 /**
  * A source-file line reference: "engine.rs, lines 1712", "src/app.ts line 418902".
  * Needs the file name, so "the code on this line: 418 902" still counts as a code.
  */
-const SOURCE_LINE_BEFORE = /[\w/-]\.[A-Za-z][\w]{0,7}\b[,:]?\s*(?:lines?|ln\.?)\s*#?\s*$/i;
+const SOURCE_LINE_BEFORE = /[\w/-]\.[A-Za-z][\w]{0,7}\b[,:]?\s*(?:lines?|ln\.?)\s*[:#–—-]?\s*$/i;
 
 /** True when the text just before a number introduces it as an identifier or a source line. */
 function identifierBefore(text: string, start: number): boolean {
@@ -226,6 +226,11 @@ function prepare(text: string): string {
  */
 function allowedPrefixed(text: string, candidate: Candidate): string | null {
   if (LABEL_PREFIX.test(candidate.prefix ?? "")) return null;
+  // "src/app.ts, line - 418902": a line label after a file name is a source reference, not a code prefix.
+  if (/^(?:lines?|ln)$/i.test(candidate.prefix ?? "")) {
+    const before = text.slice(Math.max(0, candidate.start - 48), candidate.start);
+    if (SOURCE_LINE_BEFORE.test(before + candidate.prefix)) return null;
+  }
   // "Use promo - 123456": the promotional label can be the matched prefix itself.
   if (PROMO_BEFORE.test(candidate.prefix ?? "")) return null;
   if (promotional(text, candidate.start)) return null;

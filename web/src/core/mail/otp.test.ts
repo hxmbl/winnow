@@ -34,6 +34,7 @@ describe("detectCode: finds the code", () => {
     ["a grouped code introduced as being on a line", "Verification", "Enter the code on this line: 418 902", "418902"],
     ["a code whose prefix is LINE", "Sign in", "Your code is LINE - 123456", "LINE-123456"],
     ["digit groups on separate lines are not joined", "Verification", "Your verification code is 1234\n5678 for the second device", "1234"],
+    ["a grouped code after a word ending in id", "Your verification code", "Your verification code for Android: 418 902", "418902"],
   ];
   for (const [name, subject, text, code] of cases) {
     it(name, () => expect(detectCode(subject, text)).toBe(code));
@@ -69,6 +70,8 @@ describe("detectCode: false positives", () => {
     ["a source file line number near a code keyword", "Build issue", "Check the code at src/engine.rs, line 418902."],
     ["a source-code line range near a code keyword", "Code review", "Suggested change in crates/core/src/engine.rs, lines 1712-1720."],
     ["a source-code line range with en dash near a code keyword", "Code review", "Suggested change in crates/core/src/engine.rs, lines 1712–1720."],
+    ["a source line label with a colon", "Code review", "See src/app.ts, line: 418902."],
+    ["a source line label with a dash", "Code review", "See src/app.ts, line - 418902."],
   ];
   for (const [name, subject, text] of cases) {
     it(name, () => expect(detectCode(subject, text)).toBeNull());
