@@ -65,6 +65,7 @@ describe("detectCode: false positives", () => {
     ["a source-code line reference near a code keyword", "Code review comments for PR #42", "See crates/core/src/engine.rs, lines 1712 for the issue."],
     ["a source file line number near a code keyword", "Build issue", "Check the code at src/engine.rs, line 418902."],
     ["a source-code line range near a code keyword", "Code review", "Suggested change in crates/core/src/engine.rs, lines 1712-1720."],
+    ["a source-code line range with en dash near a code keyword", "Code review", "Suggested change in crates/core/src/engine.rs, lines 1712–1720."],
   ];
   for (const [name, subject, text] of cases) {
     it(name, () => expect(detectCode(subject, text)).toBeNull());
