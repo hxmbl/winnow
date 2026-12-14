@@ -30,7 +30,7 @@ const KEYWORD =
 
 /** A number introduced as one of these is an identifier, not a code. */
 const IDENTIFIER_BEFORE =
-  /(?:order|tracking|track|invoice|receipt|reference|ref|account|acct|case|ticket|booking|reservation|flight|seat|gate|room|phone|tel|mobile|call|fax|zip|postcode|postal|po box|customer|member|policy|serial|model|item|sku|parcel|shipment|package|transaction|id)\s*(?:number|no\.?|num|#|id)?\s*(?:is|was)?\s*[:#–—-]?\s*$/i;
+  /(?:order|tracking|track|invoice|receipt|reference|ref|account|acct|case|ticket|booking|reservation|flight|seat|gate|room|phone|tel|mobile|call|fax|zip|postcode|postal|po box|customer|member|policy|serial|model|item|sku|parcel|shipment|package|transaction|id|lines?)\s*(?:number|no\.?|num|#|id)?\s*(?:is|was)?\s*[:#–—-]?\s*$/i;
 
 /** Digits, alone or grouped as two halves: "418902", "418 902", "418-902". */
 const DIGITS = /(?<![\w.,$£€¥/:-])(\d{3,4})[ -](\d{3,4})(?![\w%/:-]|[.,]\d)|(?<![\w.,$£€¥/:#-])(\d{4,8})(?![\w%/:-]|[.,]\d)/g;
@@ -285,6 +285,7 @@ function findIn(text: string, subjectHasKeyword: boolean): string | null {
       if (!/\b(?:code|pin|otp|passcode)\s*(?:is|:)?\s*$/i.test(before)) continue;
     }
     if (candidate.grouped && looksLikePhone(text, candidate.start, candidate.end)) continue;
+    if (candidate.grouped && IDENTIFIER_BEFORE.test(text.slice(Math.max(0, candidate.start - 32), candidate.start))) continue;
     return candidate.code;
   }
 
@@ -314,6 +315,7 @@ function findIn(text: string, subjectHasKeyword: boolean): string | null {
   for (const candidate of digits) {
     if (candidate.grouped) {
       if (looksLikePhone(text, candidate.start, candidate.end)) continue;
+      if (IDENTIFIER_BEFORE.test(text.slice(Math.max(0, candidate.start - 32), candidate.start))) continue;
     } else if (!plausibleNumber(text, candidate)) continue;
     if (promotional(text, candidate.start)) continue;
     if (!keywordNear(text, candidate.start, candidate.end) && !subjectHasKeyword) continue;

@@ -30,6 +30,7 @@ describe("detectCode: finds the code", () => {
     ["a year-like code right after 'passcode is'", "", "Your passcode is 2048", "2048"],
     ["the snippet only, with a nearby keyword", "Sign in to Acme", "Hi! 734021 Use this to finish signing in.", "734021"],
     ["eight digits grouped 4-4", "Login", "Your login code is 4189 0211", "41890211"],
+    ["a real code when the email also mentions a source file", "Your verification code", "Your verification code is 418902. See src/app.ts for context.", "418902"],
   ];
   for (const [name, subject, text, code] of cases) {
     it(name, () => expect(detectCode(subject, text)).toBe(code));
@@ -61,6 +62,9 @@ describe("detectCode: false positives", () => {
     ["an identifier's spaced prefix is not a credential prefix", "Verify your email", "Your verification is complete. Order - 98765432 ships in 2 days."],
     ["an ordinal or time is not a code", "Account notice", "Your verification code was sent at 10AM."],
     ["an ordinal number is not a code", "Your code", "Enter your verification code by the 14TH."],
+    ["a source-code line reference near a code keyword", "Code review comments for PR #42", "See crates/core/src/engine.rs, lines 1712 for the issue."],
+    ["a source file line number near a code keyword", "Build issue", "Check the code at src/engine.rs, line 418902."],
+    ["a source-code line range near a code keyword", "Code review", "Suggested change in crates/core/src/engine.rs, lines 1712-1720."],
   ];
   for (const [name, subject, text] of cases) {
     it(name, () => expect(detectCode(subject, text)).toBeNull());
