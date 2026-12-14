@@ -30,10 +30,22 @@ const KEYWORD =
 
 /** A number introduced as one of these is an identifier, not a code. */
 const IDENTIFIER_BEFORE =
-  /(?:order|tracking|track|invoice|receipt|reference|ref|account|acct|case|ticket|booking|reservation|flight|seat|gate|room|phone|tel|mobile|call|fax|zip|postcode|postal|po box|customer|member|policy|serial|model|item|sku|parcel|shipment|package|transaction|id)\s*(?:number|no\.?|num|#|id)?\s*(?:is|was)?\s*[:#–—-]?\s*$/i;
+  /(?:order|tracking|track|invoice|receipt|reference|ref|account|acct|case|ticket|booking|reservation|flight|seat|gate|room|phone|tel|mobile|call|fax|zip|postcode|postal|po box|customer|member|policy|serial|model|item|sku|parcel|shipment|package|transaction|\bid\b)\s*(?:number|no\.?|num|#|id)?\s*(?:is|was)?\s*[:#–—-]?\s*$/i;
 
-/** Digits, alone or grouped as two halves: "418902", "418 902", "418-902". */
-const DIGITS = /(?<![\w.,$£€¥/:-])(\d{3,4})[ -](\d{3,4})(?![\w%/:-]|[.,]\d)|(?<![\w.,$£€¥/:#-])(\d{4,8})(?![\w%/:-]|[.,]\d)/g;
+/**
+ * A source-file line reference: "engine.rs, lines 1712", "src/app.ts line 418902".
+ * Needs the file name, so "the code on this line: 418 902" still counts as a code.
+ */
+const SOURCE_LINE_BEFORE = /[\w/-]\.[A-Za-z][\w]{0,7}\b[,:]?\s*(?:lines?|ln\.?)\s*[:#–—-]?\s*$/i;
+
+/** True when the text just before a number introduces it as an identifier or a source line. */
+function identifierBefore(text: string, start: number): boolean {
+  if (IDENTIFIER_BEFORE.test(text.slice(Math.max(0, start - 32), start))) return true;
+  return SOURCE_LINE_BEFORE.test(text.slice(Math.max(0, start - 48), start));
+}
+
+/** Digits, alone or grouped as two halves: "418902", "418 902", "418-902", "1712-1720", "1712–1720". */
+const DIGITS = /(?<![\w.,$£€¥/:-])(\d{3,4})[ \t\u2013\u2014-](\d{3,4})(?![\w%/:-]|[.,]\d)|(?<![\w.,$£€¥/:#-])(\d{4,8})(?![\w%/:-]|[.,]\d)/g;
 
 /** A mixed letter-digit token, 4–10 characters, optionally Google's "G-" prefix. */
 const ALNUM = /(?<![\w-])(?:G-)?([A-Za-z0-9]{4,10})(?![\w-])/g;
@@ -117,7 +129,7 @@ function plausibleNumber(text: string, candidate: Candidate): boolean {
   if (code.length === 5 && /\b[A-Z]{2}\s+$/.test(before)) return false;
   if (code.length === 9 || (code.length === 5 && /-\d{4}/.test(after))) return false;
   // An order, tracking, account, phone… number.
-  if (IDENTIFIER_BEFORE.test(before)) return false;
+  if (identifierBefore(text, start)) return false;
   if (looksLikePhone(text, start, end)) return false;
   return true;
 }
@@ -125,8 +137,7 @@ function plausibleNumber(text: string, candidate: Candidate): boolean {
 /** Mixed letter-digit codes have to pass the same identifier tests as bare numbers. */
 function plausibleAlnum(text: string, token: string, start: number): boolean {
   if (!/\d/.test(token) || !/[A-Za-z]/.test(token)) return false;
-  const before = text.slice(Math.max(0, start - 32), start);
-  if (IDENTIFIER_BEFORE.test(before)) return false;
+  if (identifierBefore(text, start)) return false;
   if (promotional(text, start)) return false;
   return true;
 }
@@ -215,10 +226,15 @@ function prepare(text: string): string {
  */
 function allowedPrefixed(text: string, candidate: Candidate): string | null {
   if (LABEL_PREFIX.test(candidate.prefix ?? "")) return null;
+  // "src/app.ts, line - 418902": a line label after a file name is a source reference, not a code prefix.
+  if (/^(?:lines?|ln)$/i.test(candidate.prefix ?? "")) {
+    const before = text.slice(Math.max(0, candidate.start - 48), candidate.start);
+    if (SOURCE_LINE_BEFORE.test(before + candidate.prefix)) return null;
+  }
   // "Use promo - 123456": the promotional label can be the matched prefix itself.
   if (PROMO_BEFORE.test(candidate.prefix ?? "")) return null;
   if (promotional(text, candidate.start)) return null;
-  if (IDENTIFIER_BEFORE.test(text.slice(Math.max(0, candidate.start - 32), candidate.start))) return null;
+  if (identifierBefore(text, candidate.start)) return null;
   if (shoppingOnlyWeakCode(text, candidate.start, candidate.end)) return null;
   return candidate.code;
 }
@@ -285,6 +301,7 @@ function findIn(text: string, subjectHasKeyword: boolean): string | null {
       if (!/\b(?:code|pin|otp|passcode)\s*(?:is|:)?\s*$/i.test(before)) continue;
     }
     if (candidate.grouped && looksLikePhone(text, candidate.start, candidate.end)) continue;
+    if (candidate.grouped && identifierBefore(text, candidate.start)) continue;
     return candidate.code;
   }
 
@@ -314,6 +331,7 @@ function findIn(text: string, subjectHasKeyword: boolean): string | null {
   for (const candidate of digits) {
     if (candidate.grouped) {
       if (looksLikePhone(text, candidate.start, candidate.end)) continue;
+      if (identifierBefore(text, candidate.start)) continue;
     } else if (!plausibleNumber(text, candidate)) continue;
     if (promotional(text, candidate.start)) continue;
     if (!keywordNear(text, candidate.start, candidate.end) && !subjectHasKeyword) continue;
