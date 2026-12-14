@@ -159,6 +159,19 @@ jobs:
       # microsoft/playwright v1.66.0/utils/docker/seccomp_profile.json. The Docker
       # daemon needs the checked-out profile on the host, so this cannot be a
       # job-level container.
+      # Pull with retries first: seven shards pulling a cold image from MCR at
+      # once can hit a dropped connection (seen 2026-12-14, "connection reset by
+      # peer"), and a failed pull would fail the shard before any test ran. The
+      # later `docker run`s use the local copy and do not pull again.
+      - name: Pull Playwright image
+        run: |
+          for attempt in 1 2 3 4; do
+            docker pull mcr.microsoft.com/playwright:v1.66.0-noble && exit 0
+            echo "::warning::docker pull failed (attempt $attempt), retrying in $((attempt * 15))s"
+            sleep $((attempt * 15))
+          done
+          docker pull mcr.microsoft.com/playwright:v1.66.0-noble
+
       - name: Prepare checkout for pwuser
         run: |
           PWUSER_UID="$(docker run --rm --entrypoint id mcr.microsoft.com/playwright:v1.66.0-noble -u pwuser)"
