@@ -14,6 +14,8 @@ adds. See `native/README.md`, "Cutting a release".
 
 ## [Unreleased]
 
+## [1.11.0] - 2026-12-14
+
 ### Added
 
 - `j` and `k` now move down and up everywhere the arrow keys walk a list: the sidebar, popover menus, the account switcher, and Settings' category list, option cards and dropdowns. In Settings, Enter steps into a category's controls and Escape climbs back to the category list instead of closing Settings (STRM-787).
@@ -585,7 +587,8 @@ The first release of Winnow rebuilt as a React and Tauri desktop app, with the w
 - Multi-select, a sender menu and a Gmail-style context menu.
 - A phone layout, a floating sidebar over a soft blur, and light, dark and OLED themes with several accents.
 
-[Unreleased]: https://github.com/hxmbl/winnow/compare/v1.10.2...HEAD
+[Unreleased]: https://github.com/hxmbl/winnow/compare/v1.11.0...HEAD
+[1.11.0]: https://github.com/hxmbl/winnow/compare/v1.10.2...v1.11.0
 [1.10.2]: https://github.com/hxmbl/winnow/compare/v1.10.1...v1.10.2
 [1.10.1]: https://github.com/hxmbl/winnow/compare/v1.10.0...v1.10.1
 [1.10.0]: https://github.com/hxmbl/winnow/compare/v1.9.1...v1.10.0
