@@ -332,7 +332,7 @@ jobs:
       # A pinned scanner: a new cargo-audit release can change what is reported, so it
       # moves only in a reviewed commit. The advisory databases themselves are live.
       - name: Install cargo-audit
-        uses: taiki-e/install-action@v2.90.19
+        uses: taiki-e/install-action@v2.91.0
         with:
           tool: cargo-audit@0.22.2
 
@@ -392,7 +392,7 @@ jobs:
 
       # Prebuilt binary instead of compiling the CLI from source on every run.
       - name: Install cargo-binstall
-        uses: taiki-e/install-action@v2.90.19
+        uses: taiki-e/install-action@v2.91.0
         with:
           tool: cargo-binstall
 
@@ -500,7 +500,7 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/master' }}
 
       - name: Install cargo-binstall
-        uses: taiki-e/install-action@v2.90.19
+        uses: taiki-e/install-action@v2.91.0
         with:
           tool: cargo-binstall
 
@@ -566,7 +566,7 @@ jobs:
 
       # Prebuilt binary instead of compiling the CLI from source on every run.
       - name: Install cargo-binstall
-        uses: taiki-e/install-action@v2.90.19
+        uses: taiki-e/install-action@v2.91.0
         with:
           tool: cargo-binstall
 
