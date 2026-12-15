@@ -462,7 +462,7 @@ export function Settings(props: SettingsProps) {
                 <div className="shrink-0 px-5 pb-2 pt-[max(1rem,env(safe-area-inset-top))]">
                   <h2 className="text-title font-semibold text-ink">Settings</h2>
                 </div>
-                <nav aria-label="Settings categories" data-settings-nav="" className="thin-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain px-3" style={{ paddingBottom: PHONE_SETTINGS_END }}>
+                <nav aria-label="Settings categories" data-settings-nav="" className="thin-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain scroll-py-1 px-3 pt-1" style={{ paddingBottom: PHONE_SETTINGS_END }}>
                   <ul className="flex flex-col">
                     {categories.map((id, index) => (
                       <li key={id}>
@@ -572,7 +572,7 @@ export function Settings(props: SettingsProps) {
               aria-orientation="vertical"
               aria-label="Settings categories"
               data-settings-nav=""
-              className="thin-scroll mt-6 flex min-h-0 flex-col gap-0.5 overflow-y-auto"
+              className="thin-scroll mt-6 -mx-1 flex min-h-0 flex-col gap-0.5 overflow-y-auto scroll-py-1 px-1 py-1"
             >
               {categories.map((id) => {
                 const selected = id === explain.category;
