@@ -3,7 +3,7 @@ import { MAILBOX_LABEL, type Mailbox } from "../../model/email";
 import { DRAFT_DISCARD_UNDO_MS, UNDO_OFFER_MS } from "../state";
 import type { UndoEntry, WinnowStore } from "../store";
 import { addSnooze, type SnoozeRecord } from "../../mail/snooze";
-import { saveSnoozes, snoozedMap } from "./snooze";
+import { saveSnoozes, snoozedMap, syncSnoozesFromStorage } from "./snooze";
 
 /**
  * What the pill says after a move that can be undone, in the swipe's words: "Moved to
@@ -239,11 +239,13 @@ export function undoLabel(destinations: readonly Mailbox[]): string {
             if (resnooze && backend?.setSnoozed) {
               try {
                 await backend.setSnoozed(now.gmailId, true);
-                return;
               } catch {
-                // Fall back to the plain move (queued when offline); the label may stay off.
+                // The label may stay off; the move below still takes it out of the Inbox.
               }
             }
+            // Always, even when the label went on: `setSnoozed` goes straight to Gmail, so
+            // only a move through the (offline) queue supersedes the move to the Inbox that
+            // may still be waiting there to replay and put the message back in the Inbox.
             await backend?.moveToMailbox(move.id, move.from === "sent" ? "archive" : move.from);
           },
           { previousMailbox: move.to, previousUnread: now.unread },
@@ -267,8 +269,19 @@ export function undoLabel(destinations: readonly Mailbox[]): string {
 
   /**
    * Write back the snoozes a move ended (STRM-930): each record as it was before the move,
-   * wake time and all, holding the messages Undo put back (`back`) and any of its others
-   * still held. Stored, so the wake timer and the other windows see it again.
+   * wake time and all, holding the messages Undo put back (`back`). Stored, so the wake
+   * timer and the other windows see it again.
+   *
+   * Merged with what is there now, never replacing it, because the conversation may have
+   * been snoozed again between the move and the Undo (here or in another window, read in
+   * first). The rule:
+   *   - The current record for the conversation keeps every message it holds.
+   *   - A newer snooze wins: when that record was made after the one the move ended
+   *     (`snoozedAt` later), its wake time (and `from`) stand, and the restored messages
+   *     join it. They wake with the conversation, at the time last chosen for it.
+   *   - Otherwise (no record, or what is left of the same snooze) the original wake time
+   *     comes back, holding the restored messages and whatever that record still holds.
+   *   - A restored message some other snooze holds by now stays with that snooze.
    */
   function restoreSnoozes(
     store: WinnowStore,
@@ -277,12 +290,17 @@ export function undoLabel(destinations: readonly Mailbox[]): string {
     back: ReadonlySet<string>,
   ): void {
     if (back.size === 0 || store.accountKey() !== account) return;
+    syncSnoozesFromStorage(store);
     const still = snoozedMap(store);
     let snoozes = store.state.snoozes;
     for (const record of held.values()) {
-      const gmailIds = record.gmailIds.filter((id) => back.has(id) || still.get(id)?.key === record.key);
-      if (!gmailIds.some((id) => back.has(id))) continue;
-      snoozes = addSnooze(snoozes, { ...record, gmailIds });
+      const restored = record.gmailIds.filter((id) => back.has(id) && !still.has(id));
+      if (restored.length === 0) continue;
+      const current = snoozes.snoozed.find((other) => other.account === account && other.key === record.key);
+      const base = current && current.snoozedAt > record.snoozedAt ? current : record;
+      const members = new Set([...(current?.gmailIds ?? []), ...restored]);
+      const gmailIds = [...new Set([...base.gmailIds.filter((id) => members.has(id)), ...members])];
+      snoozes = addSnooze(snoozes, { ...base, gmailIds });
     }
     if (snoozes !== store.state.snoozes) saveSnoozes(store, snoozes);
   }

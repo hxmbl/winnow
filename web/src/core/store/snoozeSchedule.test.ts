@@ -9,6 +9,7 @@
 import { describe, expect, it } from "vitest";
 import { WinnowStore, type MailBackend } from "./store";
 import { memoryBacking } from "./keyedStorage";
+import { OfflineQueue } from "../offline/queue";
 import type { Email, Mailbox } from "../model/email";
 import type { ScheduledSend } from "../mail/scheduledSend";
 
@@ -51,7 +52,7 @@ function demo(backing = memoryBacking()) {
 const where = (store: WinnowStore, id: number) => store.getSnapshot().all.find((email) => email.id === id);
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-function liveBackend(emails: Email[], { failSnooze = false } = {}) {
+function liveBackend(emails: Email[], control: { failSnooze?: boolean } = {}) {
   const calls: string[] = [];
   const backend: MailBackend = {
     async sync() {
@@ -74,7 +75,7 @@ function liveBackend(emails: Email[], { failSnooze = false } = {}) {
     },
     async setSnoozed(gmailId, snoozed, options) {
       calls.push(`snooze ${gmailId} ${snoozed}${options?.unread ? " unread" : ""}${options?.toInbox === false ? " stay" : ""}`);
-      if (failSnooze) throw new Error("offline");
+      if (control.failSnooze) throw new Error("offline");
     },
   };
   return { backend, calls };
@@ -337,9 +338,106 @@ describe("Undo of a move out of Snoozed (STRM-930)", () => {
     store.moveWithUndo(1, "inbox");
     store.undoLast();
     await flush();
-    expect(calls).toEqual(["snooze g-1 true", "snooze g-1 false", "snooze g-1 true"]);
+    // The archive after the label is the reversal through the queue (see the next test).
+    expect(calls).toEqual(["snooze g-1 true", "snooze g-1 false", "snooze g-1 true", "move 1 archive"]);
     expect(where(store, 1)?.mailbox).toBe("archive");
     expect(store.snoozeFor("g-1")?.wakeAt).toBe(T + HOUR);
+  });
+
+  it("supersedes the move to the Inbox still queued offline, even when the label goes back on", async () => {
+    const net = { online: true };
+    const options = { failSnooze: false };
+    const fake = liveBackend([mail(1, "inbox"), mail(2, "inbox")], options);
+    const queue = new OfflineQueue({ isOnline: () => net.online });
+    const backend = queue.wrap(fake.backend, async () => "me@example.com");
+    const store = new WinnowStore({ backend, storage: () => memoryBacking() });
+    store.now = () => T;
+    await store.connect(backend, { email: "me@example.com" });
+    store.snooze([1], T + HOUR);
+    store.dismissUndo();
+    await flush();
+
+    // Offline: the label can't come off, so the move to the Inbox waits in the queue.
+    net.online = false;
+    options.failSnooze = true;
+    store.moveWithUndo(1, "inbox");
+    await flush();
+    expect(queue.pending()).toEqual([{ kind: "move", id: 1, mailbox: "inbox" }]);
+
+    // The label call gets through again, but the queued move has not replayed yet.
+    options.failSnooze = false;
+    store.undoLast();
+    await flush();
+    expect(queue.pending()).toEqual([{ kind: "move", id: 1, mailbox: "archive" }]);
+
+    net.online = true;
+    queue.kick();
+    await flush();
+    await flush();
+    expect(fake.calls).not.toContain("move 1 inbox");
+    expect(fake.calls.slice(-2)).toEqual(["snooze g-1 true", "move 1 archive"]);
+    expect(where(store, 1)?.mailbox).toBe("archive");
+    expect(store.snoozeFor("g-1")?.wakeAt).toBe(T + HOUR);
+  });
+
+  // Thread t-1 with both messages archived: 1 is snoozed, 2 is plainly archived.
+  const archivedThread = () => [mail(1, "archive", { threadId: "t-1" }), mail(2, "archive", { threadId: "t-1" })];
+
+  it("keeps a snooze another window set on the same conversation between the move and Undo", () => {
+    const backing = memoryBacking();
+    const a = new WinnowStore({ seed: archivedThread(), storage: () => backing, now: T });
+    a.now = () => T;
+    a.snooze([1], T + 2 * HOUR);
+    a.dismissUndo();
+    a.setMailbox("snoozed");
+    a.moveWithUndo(1, "trash");
+    expect(records(a)).toEqual([]);
+
+    const b = new WinnowStore({ seed: archivedThread(), storage: () => backing, now: T });
+    b.now = () => T + 60_000;
+    b.snooze([2], T + 2 * HOUR, { undo: false });
+    expect(stored(backing).map((r: { gmailIds: string[] }) => r.gmailIds)).toEqual([["g-2"]]);
+
+    a.undoLast();
+    expect(where(a, 1)?.mailbox).toBe("archive");
+    expect(stored(backing)).toHaveLength(1);
+    expect(stored(backing)[0]).toMatchObject({ key: "t-1", gmailIds: ["g-2", "g-1"], snoozedAt: T + 60_000 });
+    expect([a.snoozeFor("g-1")?.key, a.snoozeFor("g-2")?.key]).toEqual(["t-1", "t-1"]);
+  });
+
+  it("lets a newer snooze's wake time win over the restored one's", () => {
+    const store = new WinnowStore({ seed: archivedThread(), storage: () => memoryBacking(), now: T });
+    let clock = T;
+    store.now = () => clock;
+    store.snooze([1], T + 2 * HOUR);
+    store.dismissUndo();
+    store.setMailbox("snoozed");
+    store.moveWithUndo(1, "trash");
+    clock += 60_000;
+    store.snooze([2], T + 9 * HOUR, { undo: false });
+    store.undoLast();
+    expect(records(store)).toEqual([
+      expect.objectContaining({ key: "t-1", gmailIds: ["g-2", "g-1"], wakeAt: T + 9 * HOUR, snoozedAt: T + 60_000 }),
+    ]);
+    // 1 wakes with its conversation at the newer time, not at its own old one.
+    clock = T + 2 * HOUR;
+    expect(store.wakeDue()).toBe(0);
+    expect(where(store, 1)?.mailbox).toBe("archive");
+    clock = T + 9 * HOUR;
+    expect(store.wakeDue()).toBe(1);
+    expect([where(store, 1)?.mailbox, where(store, 2)?.mailbox]).toEqual(["inbox", "inbox"]);
+  });
+
+  it("restores the original record when only part of a conversation moved and nothing else changed", () => {
+    const { store } = demo();
+    store.snooze([1], T + 2 * HOUR);
+    store.dismissUndo();
+    const before = records(store);
+    store.setMailbox("snoozed");
+    store.moveWithUndo(1, "trash");
+    expect(records(store)).toEqual([{ ...before[0], gmailIds: ["g-2"] }]);
+    store.undoLast();
+    expect(records(store)).toEqual(before);
   });
 });
 
