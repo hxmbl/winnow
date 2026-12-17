@@ -11,6 +11,9 @@
  * a count do not fit under 380px, so there Snooze, Move to and Change smart filters fold
  * into a More menu (`selectionMoreEntries`) and the count keeps its room down to 320px.
  * Both sets are in the DOM and a viewport query picks one, so nothing is measured.
+ * From 380px to 430px the buttons sit edge to edge (their 44px targets stay whole), so a
+ * four-digit count still fits beside all seven at 380px; a longer one makes the buttons
+ * give up a few pixels each (down to 40px) rather than push the last one off the bar.
  */
 
 import { useRef, useState } from "react";
@@ -68,7 +71,7 @@ export function SelectionBar({
     : [];
 
   const button = phone
-    ? "flex h-11 w-11 shrink-0 items-center justify-center rounded-ctl text-ink-icon transition-colors active:bg-surface-active focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus-ring"
+    ? "flex h-11 w-11 min-w-10 shrink items-center justify-center rounded-ctl text-ink-icon transition-colors active:bg-surface-active focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus-ring"
     : "flex h-8 shrink-0 items-center gap-1.5 rounded-ctl px-2.5 text-meta font-medium text-ink-body transition-colors hover:bg-sheen hover:text-ink focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus-ring";
   const iconSize: IconSize = phone ? 20 : 16;
   const label = (text: string) => (phone ? <span className="sr-only">{text}</span> : <span>{text}</span>);
@@ -82,7 +85,7 @@ export function SelectionBar({
       data-selection-bar={phone ? "phone" : "desktop"}
       className={
         phone
-          ? "relative z-30 flex shrink-0 items-center gap-1 px-2 pb-1.5 pt-[max(0.5rem,env(safe-area-inset-top))]"
+          ? "relative z-30 flex shrink-0 items-center gap-1 px-2 pb-1.5 pt-[max(0.5rem,env(safe-area-inset-top))] max-[430px]:gap-0"
           : // The desktop's, floating in the list's header in the chips' place: the
             // same glass as the bar above it.
             "wn-glass wn-glass-bar wn-glass-behind pointer-events-auto flex h-10 min-w-0 flex-1 items-center gap-1 rounded-ctl px-1.5"

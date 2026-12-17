@@ -5319,6 +5319,46 @@ try {
       const at320 = await fits();
       check("at 320px the count still reads whole and the bar fits", at320.whole && at320.barFits, JSON.stringify(at320));
       check("with the rest one More away", at320.more && !at320.snooze, JSON.stringify(at320));
+      // CodeRabbit on #157: a four-digit count at 380px pushed Filters off the bar. The
+      // count's text is swapped in place (React keeps the node), then put back.
+      const wide = async (digits) => {
+        const shown = await p.evaluate((text) => {
+          const node = document.querySelector("[data-selection-bar='phone'] [data-selection-count]")?.firstChild;
+          const was = node?.nodeValue ?? "";
+          if (node) node.nodeValue = text;
+          return was;
+        }, digits);
+        await p.waitForTimeout(100);
+        const out = await p.evaluate(() => {
+          const bar = document.querySelector("[data-selection-bar='phone']");
+          const edge = bar.getBoundingClientRect().right;
+          const inline = [...bar.querySelectorAll("button")].filter((el) => getComputedStyle(el).display !== "none");
+          return {
+            barFits: bar.scrollWidth <= bar.clientWidth + 1,
+            last: inline.at(-1)?.getAttribute("aria-label") ?? "",
+            allIn: inline.every((el) => el.getBoundingClientRect().right <= edge + 0.5),
+            narrowest: Math.min(...inline.map((el) => Math.round(el.getBoundingClientRect().width))),
+          };
+        });
+        await p.evaluate((text) => {
+          const node = document.querySelector("[data-selection-bar='phone'] [data-selection-count]")?.firstChild;
+          if (node) node.nodeValue = text;
+        }, shown);
+        return out;
+      };
+      await p.setViewportSize({ width: 380, height: 844 });
+      await p.waitForTimeout(200);
+      const at380 = await fits();
+      const four = await wide("1234");
+      check(
+        "at 380px a four-digit count fits with every action inline, Filters last and whole, 44px targets kept",
+        !at380.more && at380.snooze && four.barFits && four.allIn && four.last === "Change smart filters" && four.narrowest >= 44,
+        JSON.stringify({ at380, four }),
+      );
+      const five = await wide("12345");
+      check("and a five-digit one still fits, the buttons giving up a little width", five.barFits && five.allIn && five.narrowest >= 40, JSON.stringify(five));
+      await p.setViewportSize({ width: 320, height: 844 });
+      await p.waitForTimeout(200);
       await p.locator("[data-selection-more]").tap();
       await p.waitForTimeout(150);
       const folded = await p.locator("[data-menu='selection-more'] [data-menu-item]").evaluateAll((els) => els.map((el) => el.getAttribute("data-menu-item")));
