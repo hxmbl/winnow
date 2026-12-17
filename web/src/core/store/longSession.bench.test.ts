@@ -12,6 +12,8 @@
  * the queue stays inside its depth cap, a repeated pass over the same messages does not
  * grow — rather than exact footprint numbers, which move with the engine.
  */
+import { appendFileSync } from "node:fs";
+
 import { describe, expect, it } from "vitest";
 
 import type { Email, LoadedBody } from "../model/email";
@@ -28,6 +30,24 @@ const HTML_BYTES = 32 * 1024;
 const TEXT_BYTES = 8 * 1024;
 const CACHE_BUDGET = 4 * 1024 * 1024;
 const OPEN_COUNT = 300;
+
+/**
+ * Loose ceiling on heap after the third pass. The 2026-12 baselines (Mac and the first
+ * Linux CI run) sit close to 32 MB + 1.1 KB per message; this allows 25% over that.
+ * The plateau check catches growth per open; this catches a slow creep in the whole
+ * footprint (a fatter `Email`, a second index) that stays flat across passes.
+ */
+function heapCeiling(size: number): number {
+  return 1.25 * (32e6 + 1.1e3 * size);
+}
+
+/** Appends a line to the GitHub job summary when the bench runs in Actions. */
+function summary(line: string): void {
+  const file = process.env.GITHUB_STEP_SUMMARY;
+  if (file) appendFileSync(file, `${line}\n`);
+}
+
+const mb = (bytes: number): string => `${Math.round(bytes / 1e6)} MB`;
 
 /**
  * A fresh, flat HTML string for each message.
@@ -195,10 +215,21 @@ describe.skipIf(!enabled)("long session memory bench", () => {
               `plateau ${Math.round(perOpen / 1024)}KB/open`,
           );
 
+          if (size === sizes[0]) {
+            summary("| Messages | Hydrate | After sync | Pass 1 | Pass 2 | Pass 3 | Ceiling | Per open | Growth per open |");
+            summary("| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |");
+          }
+          summary(
+            `| ${size.toLocaleString()} | ${hydrateMs} ms | ${mb(afterSync)} | ${mb(afterFirstPass)} | ` +
+              `${mb(afterSecondPass)} | ${mb(afterThirdPass)} | ${mb(heapCeiling(size))} | ` +
+              `${openMs.toFixed(1)} ms | ${Math.round(perOpen / 1024)} KB |`,
+          );
+
           expect(store.bodyCacheStats.bytes).toBeLessThanOrEqual(CACHE_BUDGET);
           // A few hundred bytes of bookkeeping per open is fine; a retained reader or a
           // fresh body copy every time is not.
           expect(perOpen).toBeLessThan(8 * 1024);
+          expect(afterThirdPass).toBeLessThan(heapCeiling(size));
         } finally {
           await store.signOut();
         }

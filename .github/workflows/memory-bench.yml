@@ -37,8 +37,9 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      # WINNOW_BENCH=1 and --expose-gc are in the script. The assertions are shape
-      # checks (plateau per open, cache inside its budget, queue inside its cap), so
-      # different runner hardware changes the printed numbers without failing the job.
+      # WINNOW_BENCH=1 and --expose-gc are in the script. Most assertions are shape
+      # checks (plateau per open, cache inside its budget, queue inside its cap). One
+      # loose heap ceiling (25% over the 2026-12 baseline) catches a slow creep. The
+      # numbers land in the job summary.
       - name: Run the long-session benchmark
         run: npm run bench:memory
