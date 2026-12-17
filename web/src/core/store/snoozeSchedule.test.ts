@@ -89,6 +89,37 @@ async function live(emails: Email[], options?: { failSnooze?: boolean }, backing
   return { store, calls: fake.calls, backing, tick: (ms: number) => (clock += ms) };
 }
 
+describe("a swipe on one side of the Archive/Snoozed line (STRM-859)", () => {
+  // Thread t-1: 1 and 2 in the Inbox (snoozed below, so archived and listed in Snoozed),
+  // 6 an older message of it already archived, listed in the Archive.
+  const setup = () => {
+    const backing = memoryBacking();
+    const store = new WinnowStore({ seed: [...seed(), mail(6, "archive", { threadId: "t-1", unread: true })], storage: () => backing, now: T });
+    store.now = () => T;
+    store.snooze([1], T + 3 * HOUR);
+    store.dismissUndo();
+    return store;
+  };
+
+  it("an Archive swipe leaves the conversation's snoozed messages alone", () => {
+    const store = setup();
+    store.setMailbox("archive");
+    store.moveThreadWithUndo(6, "trash");
+    expect([where(store, 1)?.mailbox, where(store, 2)?.mailbox, where(store, 6)?.mailbox]).toEqual(["archive", "archive", "trash"]);
+    store.setMailbox("snoozed");
+    expect(store.view.threads[0]?.messageCount).toBe(2);
+  });
+
+  it("a Snoozed swipe takes the snoozed messages, and leaves the archived one", () => {
+    const store = setup();
+    store.setMailbox("snoozed");
+    store.moveThreadWithUndo(2, "trash");
+    expect([where(store, 1)?.mailbox, where(store, 2)?.mailbox, where(store, 6)?.mailbox]).toEqual(["trash", "trash", "archive"]);
+    store.markThreadRead(6);
+    expect(where(store, 6)?.unread).toBe(false);
+  });
+});
+
 describe("snoozing", () => {
   it("takes the whole conversation out of the Inbox, lists it in Snoozed with its wake time, and keeps it", () => {
     const { store, backing } = demo();

@@ -99,7 +99,7 @@ import type {
 } from "./types";
 import { MailboxSelectors } from "./selectors/mailbox";
 import { SearchFacets } from "./selectors/search";
-import { readoutIndex, rowIndexOf } from "./selectors/threads";
+import { readoutIndex, rowIndexOf, threadIdsInMailbox } from "./selectors/threads";
 import {
   builtInFilter,
   changeSmartFilters,
@@ -1799,6 +1799,36 @@ export class WinnowStore {
 
   moveWithUndo(id: number, mailbox: Mailbox): void {
     undoFeature.moveWithUndo(this, id, mailbox);
+  }
+
+  /**
+   * The messages a swipe on `email`'s row acts on: its conversation in its mailbox, and
+   * in the Archive only the side of the Snoozed line it lists on, so an Archive swipe
+   * never reaches a snoozed message nor a Snoozed swipe an archived one.
+   * @internal
+   */
+  threadMatesInList(email: Email): number[] {
+    if (email.mailbox !== "archive") return threadIdsInMailbox(this.state.all, email);
+    const snoozed = this.snoozedMap();
+    const rowSnoozed = snoozed.has(email.gmailId);
+    return threadIdsInMailbox(this.state.all, email, (other) => snoozed.has(other.gmailId) === rowSnoozed);
+  }
+
+  /** A swipe's Trash or Restore: the row's whole conversation in this mailbox, one Undo. */
+  moveThreadWithUndo(id: number, mailbox: Mailbox): void {
+    undoFeature.moveThreadWithUndo(this, id, mailbox);
+  }
+
+  /**
+   * A swipe's Mark read: every unread message of the row's conversation in this mailbox,
+   * since the row is bold while any of them is (STRM-859). Like the read toggle, no Undo.
+   */
+  markThreadRead(id: number): void {
+    const email = this.state.all.find((candidate) => candidate.id === id);
+    if (!email) return;
+    const unread = new Set(this.state.all.filter((other) => other.unread).map((other) => other.id));
+    const ids = this.threadMatesInList(email).filter((member) => unread.has(member));
+    if (ids.length > 0) this.setReadMany(ids, true);
   }
 
   archiveWithUndo(ids: Iterable<number>): void {

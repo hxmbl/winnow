@@ -122,6 +122,19 @@ export function undoLabel(destinations: readonly Mailbox[]): string {
   }
 
   /**
+   * A swipe's Trash, and its Restore from the Trash (STRM-859): the whole conversation the
+   * row shows, every one of its messages in this mailbox, as one move with one Undo. The
+   * same `movesWithUndo` as the bars and `e`/`#`, so the pill says how many went
+   * ("Moved 3 to Trash.") and Undo puts each back as it was.
+   */
+  export function moveThreadWithUndo(store: WinnowStore, id: number, mailbox: Mailbox): void {
+    const email = store.state.all.find((candidate) => candidate.id === id);
+    if (!email || email.mailbox === mailbox) return;
+    if (email.mailbox === "sent" && mailbox !== "trash") return;
+    movesWithUndo(store, store.threadMatesInList(email).map((member) => ({ id: member, to: mailbox })));
+  }
+
+  /**
    * Archive with Undo: `e`, the reader's and the selection bar's Archive, the row menu.
    * Each message goes where `archive` sends it (out of the inbox, back from the archive,
    * nothing from Sent), and one offer takes back every one of them.

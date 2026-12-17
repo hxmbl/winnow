@@ -14,6 +14,10 @@ adds. See `native/README.md`, "Cutting a release".
 
 ## [Unreleased]
 
+### Changed
+
+- Swiping a conversation on a phone now trashes (or, in the Trash, restores) the whole conversation in that mailbox, with one Undo, instead of only its newest message; Mark read clears the whole conversation too (STRM-859).
+
 ### Fixed
 
 - On a phone, the selection count in the bulk-action bar is no longer cut off ("14 …"); on very narrow screens Snooze, Move to and smart filters move into a More menu so the count always fits. Long-pressing a row while scrolled to the bottom no longer jumps the list towards the top or selects extra rows (STRM-866).
