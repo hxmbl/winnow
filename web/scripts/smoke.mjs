@@ -5269,11 +5269,104 @@ try {
       await p.waitForTimeout(150);
     }
 
+    // STRM-866: a scroll while the long-press is still held (the list settling as select
+    // mode's chrome comes in) must not read as a slide to the top of the list. The drag
+    // was seeded at (0, 0), so it selected up to the top row and edge-scrolled there.
+    {
+      const held = await rows.nth(3).boundingBox();
+      const listEl = p.locator("[data-row-count]");
+      const top0 = await listEl.evaluate((el) => el.scrollTop);
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: held.x + 200, y: held.y + held.height / 2 }] });
+      await p.waitForTimeout(650);
+      await listEl.evaluate((el) => el.dispatchEvent(new Event("scroll")));
+      await p.waitForTimeout(250);
+      const heldCount = await count();
+      const heldTop = await listEl.evaluate((el) => el.scrollTop);
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      await p.waitForTimeout(150);
+      check("a scroll under a held long-press keeps just the pressed row", heldCount === 1, `${heldCount}`);
+      check("and leaves the list where it was", Math.abs(heldTop - top0) < 2, `${top0} → ${heldTop}`);
+      await p.locator("[data-selection-bar='phone'] button[aria-label='Clear selection']").tap();
+      await p.waitForTimeout(150);
+    }
+
     await longPress(1);
     check("a long-press enters select mode with that row", (await count()) === 1 && (await p.locator("[data-row-count][data-select-mode]").count()) === 1);
     check("without opening the message", (await p.locator("[data-reader]").count()) === 0);
     check("and without selecting text", (await p.evaluate(() => window.getSelection()?.toString() ?? "")) === "");
     check("the top bar becomes the selection bar", (await p.locator("[data-selection-bar='phone'] [data-selection-count='1']").count()) === 1 && (await p.locator("[data-phone-topbar]").count()) === 0);
+    // STRM-866: the count is legible, never "14 …", and fits down to 320px with every
+    // action still reachable (Snooze, Move to and smart filters fold into More there).
+    {
+      const fits = () =>
+        p.evaluate(() => {
+          const bar = document.querySelector("[data-selection-bar='phone']");
+          const label = bar?.querySelector("[data-selection-count]");
+          const more = bar?.querySelector("[data-selection-more]");
+          return {
+            text: label?.textContent ?? "",
+            whole: !!label && label.scrollWidth <= label.clientWidth + 1 && label.getBoundingClientRect().width > 0,
+            barFits: !!bar && bar.scrollWidth <= bar.clientWidth + 1,
+            more: !!more && getComputedStyle(more).display !== "none",
+            snooze: [...(bar?.querySelectorAll("[data-selection-snooze]") ?? [])].some((el) => getComputedStyle(el).display !== "none"),
+          };
+        });
+      const at390 = await fits();
+      check("the phone count reads whole", at390.whole && at390.barFits && /^1 selected$/.test(at390.text.trim()), JSON.stringify(at390));
+      check("with every action inline at 390px", !at390.more && at390.snooze, JSON.stringify(at390));
+      await p.setViewportSize({ width: 320, height: 844 });
+      await p.waitForTimeout(200);
+      const at320 = await fits();
+      check("at 320px the count still reads whole and the bar fits", at320.whole && at320.barFits, JSON.stringify(at320));
+      check("with the rest one More away", at320.more && !at320.snooze, JSON.stringify(at320));
+      // CodeRabbit on #157: a four-digit count at 380px pushed Filters off the bar. The
+      // count's text is swapped in place (React keeps the node), then put back.
+      const wide = async (digits) => {
+        const shown = await p.evaluate((text) => {
+          const node = document.querySelector("[data-selection-bar='phone'] [data-selection-count]")?.firstChild;
+          const was = node?.nodeValue ?? "";
+          if (node) node.nodeValue = text;
+          return was;
+        }, digits);
+        await p.waitForTimeout(100);
+        const out = await p.evaluate(() => {
+          const bar = document.querySelector("[data-selection-bar='phone']");
+          const edge = bar.getBoundingClientRect().right;
+          const inline = [...bar.querySelectorAll("button")].filter((el) => getComputedStyle(el).display !== "none");
+          return {
+            barFits: bar.scrollWidth <= bar.clientWidth + 1,
+            last: inline.at(-1)?.getAttribute("aria-label") ?? "",
+            allIn: inline.every((el) => el.getBoundingClientRect().right <= edge + 0.5),
+            narrowest: Math.min(...inline.map((el) => Math.round(el.getBoundingClientRect().width))),
+          };
+        });
+        await p.evaluate((text) => {
+          const node = document.querySelector("[data-selection-bar='phone'] [data-selection-count]")?.firstChild;
+          if (node) node.nodeValue = text;
+        }, shown);
+        return out;
+      };
+      await p.setViewportSize({ width: 380, height: 844 });
+      await p.waitForTimeout(200);
+      const at380 = await fits();
+      const four = await wide("1234");
+      check(
+        "at 380px a four-digit count fits with every action inline, Filters last and whole, 44px targets kept",
+        !at380.more && at380.snooze && four.barFits && four.allIn && four.last === "Change smart filters" && four.narrowest >= 44,
+        JSON.stringify({ at380, four }),
+      );
+      const five = await wide("12345");
+      check("and a five-digit one still fits, the buttons giving up a little width", five.barFits && five.allIn && five.narrowest >= 40, JSON.stringify(five));
+      await p.setViewportSize({ width: 320, height: 844 });
+      await p.waitForTimeout(200);
+      await p.locator("[data-selection-more]").tap();
+      await p.waitForTimeout(150);
+      const folded = await p.locator("[data-menu='selection-more'] [data-menu-item]").evaluateAll((els) => els.map((el) => el.getAttribute("data-menu-item")));
+      check("More offers Snooze and Move to", folded.includes("selection-snooze") && folded.includes("selection-move"), folded.join(","));
+      await p.keyboard.press("Escape");
+      await p.setViewportSize({ width: 390, height: 844 });
+      await p.waitForTimeout(200);
+    }
     await tap(3);
     check("a tap in select mode adds a row", (await count()) === 2);
     await tap(3);

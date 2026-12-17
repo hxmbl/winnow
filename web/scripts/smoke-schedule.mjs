@@ -168,6 +168,22 @@ export async function smokeSchedule({ browser, URL, check, section, errors }) {
     await p.locator('[data-menu="row"] [data-menu-item="archive"]').click();
     await p.waitForTimeout(500);
     check("Unsnooze takes it out of Snoozed", !(await has(p, third.id)));
+    // STRM-930: Delete from Snoozed ends the snooze; its Undo brings the snooze back too,
+    // the same wake time, so it lists in Snoozed again and still wakes.
+    const held = (await rows(p))[0];
+    const heldWhen = held.text.slice(held.text.lastIndexOf("Snoozed"));
+    await p.locator(`${ROWS}[data-row-id="${held.id}"] button[data-message-id]`).click({ button: "right" });
+    await p.locator('[data-menu="row"] [data-menu-item="trash"]').click();
+    await p.waitForTimeout(500);
+    check("Delete from Snoozed takes it out", !(await has(p, held.id)));
+    await p.locator("[data-pill-undo]").first().click();
+    await p.waitForTimeout(500);
+    const back = (await rows(p)).find((row) => row.id === held.id);
+    check(
+      "its Undo puts it back in Snoozed with the same wake time",
+      back !== undefined && back.text.slice(back.text.lastIndexOf("Snoozed")) === heldWhen,
+      JSON.stringify({ was: heldWhen.slice(0, 32), now: back?.text.slice(back.text.lastIndexOf("Snoozed")).slice(0, 32) }),
+    );
     await goMailbox(p, "inbox");
     check("and puts it at the top of the Inbox", (await rows(p))[0]?.id === third.id, JSON.stringify((await rows(p)).slice(0, 2)));
     await ctx.close();

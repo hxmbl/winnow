@@ -184,6 +184,40 @@ export const MAILBOX_ICON: Record<Mailbox, LucideIcon> = {
   scheduled: CalendarClock,
 };
 
+/**
+ * The phone selection bar's More menu (STRM-866). On a phone under 380px wide the bar
+ * keeps Clear, the count, Archive, Delete and Read inline and folds the rest in here, in
+ * the bar's own order, so a narrow phone still shows the count and every action is still
+ * one menu away. Empty when there is nothing to fold (the More button is then not drawn).
+ */
+export function selectionMoreEntries(
+  mailbox: Mailbox,
+  actions: { snooze?: () => void; move: (target: Mailbox) => void; changeFilters?: () => void },
+): MenuEntry[] {
+  const entries: MenuEntry[] = [];
+  if (actions.snooze) entries.push({ kind: "item", id: "selection-snooze", label: "Snooze…", icon: AlarmClock, onSelect: actions.snooze });
+  const targets = moveTargets(mailbox);
+  if (targets.length > 0) {
+    entries.push({
+      kind: "item",
+      id: "selection-move",
+      label: "Move to",
+      icon: FolderInput,
+      submenu: targets.map((target) => ({
+        kind: "item" as const,
+        id: `move-${target}`,
+        label: MAILBOX_LABEL[target],
+        icon: MAILBOX_ICON[target],
+        onSelect: () => actions.move(target),
+      })),
+    });
+  }
+  if (actions.changeFilters) {
+    entries.push({ kind: "item", id: "selection-filters", label: "Change smart filters…", icon: ListFilter, onSelect: actions.changeFilters });
+  }
+  return entries;
+}
+
 export function buildRowMenu(input: RowMenuInput): MenuEntry[] {
   const { count, mailbox, actions } = input;
   const single = count === 1;

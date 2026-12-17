@@ -334,6 +334,14 @@ export type StoreState = {
   scheduled: readonly ScheduledSend[];
   /** The messages in the current mailbox, newest first. */
   mailbox: Mailbox;
+  /**
+   * When the open account last looked at Spam: opened it, left it, or dismissed the
+   * Inbox's "N new emails classified as spam" notice (STRM-831). Spam received after it
+   * is "new". Per account (`winnow.spamSeen.v1@<id>`); `null` with no account (the demo),
+   * which shows no notice. An account with none saved starts from when it is opened, so
+   * an upgrade does not announce the whole Spam folder.
+   */
+  spamSeenAt: number | null;
 
   activeFilters: FilterId[];
   searchQuery: string;

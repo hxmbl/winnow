@@ -163,20 +163,23 @@ export function useActions({
     s.openRow(index);
   }, [snapshotRef, storeRef]);
 
+  // A swipe acts on the row, and a row is a conversation: Trash, Restore and Mark read
+  // take every message of it in this mailbox (STRM-859). Mark unread marks the newest,
+  // which is enough to make the row unread, as Gmail does.
   const handleSwipe = useCallback((id: number, action: SwipeAction) => {
     const s = storeRef.current;
     switch (action) {
       case "trash":
-        s.moveWithUndo(id, "trash");
+        s.moveThreadWithUndo(id, "trash");
         break;
       case "restore":
-        s.moveWithUndo(id, "inbox");
+        s.moveThreadWithUndo(id, "inbox");
         break;
       case "discard":
         s.discardDraftWithUndo(id);
         break;
       case "markRead":
-        s.setRead(id, true);
+        s.markThreadRead(id);
         break;
       case "markUnread":
         s.setRead(id, false);

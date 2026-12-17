@@ -159,6 +159,7 @@ export const ACCOUNT_SCOPED_KEYS = [
   "winnow.filterLearning.v1",
   "winnow.activeFilters.v1",
   "winnow.mailbox.v1",
+  "winnow.spamSeen.v1",
   "winnow.lightSync.v1",
   "winnow.offlineSave.v1",
   "winnow.reconcile.v1",

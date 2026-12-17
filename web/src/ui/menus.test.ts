@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { archiveLabel, buildRowMenu, buildScheduledMenu, buildSenderMenu, canSnooze, menuHint, moveTargets, snoozeEntries, tidy, type RowMenuInput } from "./menus";
+import { archiveLabel, buildRowMenu, buildScheduledMenu, buildSenderMenu, canSnooze, menuHint, moveTargets, selectionMoreEntries, snoozeEntries, tidy, type RowMenuInput } from "./menus";
 import { whenPresets } from "../core/mail/when";
 import { MENU_MARGIN, placeMenu, type MenuEntry } from "./menuPlacement";
 import { avatarInitial, avatarTone } from "./avatar";
@@ -266,5 +266,29 @@ describe("the Drafts row menu", () => {
     expect(archiveLabel("drafts")).toBeNull();
     expect(moveTargets("drafts")).toEqual([]);
     expect(moveTargets("inbox")).not.toContain("drafts");
+  });
+});
+
+describe("the narrow phone selection bar's More menu (STRM-866)", () => {
+  it("folds Snooze, Move to and smart filters, in the bar's order", () => {
+    const entries = selectionMoreEntries("inbox", { snooze: noop, move: noop, changeFilters: noop });
+    expect(ids(entries)).toEqual(["selection-snooze", "selection-move", "selection-filters"]);
+    const move = entries[1];
+    expect(move.kind === "item" && move.submenu?.map((e) => (e.kind === "item" ? e.id : "—"))).toEqual(
+      moveTargets("inbox").map((target) => `move-${target}`),
+    );
+  });
+
+  it("moves the selection to the target picked", () => {
+    const move = vi.fn();
+    const entry = selectionMoreEntries("archive", { move })[0];
+    const spam = entry.kind === "item" ? entry.submenu?.find((e) => e.kind === "item" && e.id === "move-spam") : undefined;
+    if (spam?.kind === "item") spam.onSelect?.();
+    expect(move).toHaveBeenCalledWith("spam");
+  });
+
+  it("offers only what the mailbox allows, and nothing in Scheduled", () => {
+    expect(ids(selectionMoreEntries("trash", { move: noop }))).toEqual(["selection-move"]);
+    expect(selectionMoreEntries("scheduled", { move: noop })).toEqual([]);
   });
 });

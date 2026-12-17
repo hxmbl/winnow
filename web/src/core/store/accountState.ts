@@ -21,6 +21,7 @@ export const ACCOUNT_STATE_KEYS = {
   filterLearning: "winnow.filterLearning.v1",
   filters: "winnow.activeFilters.v1",
   mailbox: "winnow.mailbox.v1",
+  spamSeen: "winnow.spamSeen.v1",
 } as const satisfies Record<string, AccountScopedKey>;
 
 /** `key` for the device, `key@id` for an account. */
@@ -31,6 +32,7 @@ export function keyFor(key: string, id: string | null): string {
 export function loadAccountState(storage: KeyValueStorage | null, id: string | null): AccountState {
   const filters = readJson(storage, keyFor(ACCOUNT_STATE_KEYS.filters, id));
   const mailbox = readJson(storage, keyFor(ACCOUNT_STATE_KEYS.mailbox, id));
+  const spamSeen = readJson(storage, keyFor(ACCOUNT_STATE_KEYS.spamSeen, id));
   return {
     learning: (readJson(storage, keyFor(ACCOUNT_STATE_KEYS.learning, id)) as LearningSnapshot | null) ?? null,
     filterLearning: readJson(storage, keyFor(ACCOUNT_STATE_KEYS.filterLearning, id)),
@@ -41,6 +43,7 @@ export function loadAccountState(storage: KeyValueStorage | null, id: string | n
           .map(filterKey)
       : [],
     mailbox: isMailboxOrView(mailbox) ? mailbox : null,
+    spamSeenAt: typeof spamSeen === "number" && Number.isFinite(spamSeen) ? spamSeen : null,
   };
 }
 
@@ -50,6 +53,7 @@ export function persistAccountState(storage: KeyValueStorage | null, id: string 
   if (patch.filterLearning) writeJson(storage, keyFor(ACCOUNT_STATE_KEYS.filterLearning, id), patch.filterLearning);
   if (patch.activeFilters) writeJson(storage, keyFor(ACCOUNT_STATE_KEYS.filters, id), patch.activeFilters);
   if (patch.mailbox) writeJson(storage, keyFor(ACCOUNT_STATE_KEYS.mailbox, id), patch.mailbox);
+  if (patch.spamSeenAt !== undefined) writeJson(storage, keyFor(ACCOUNT_STATE_KEYS.spamSeen, id), patch.spamSeenAt);
 }
 
 /**

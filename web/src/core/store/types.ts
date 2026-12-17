@@ -257,6 +257,8 @@ export type AccountState = {
   filterLearning?: unknown;
   activeFilters?: readonly string[];
   mailbox?: Mailbox | null;
+  /** When the account last looked at Spam (`StoreState.spamSeenAt`). */
+  spamSeenAt?: number | null;
   /** Per-account email nicknames. */
   emailNicknames?: Record<string, string>;
 };
@@ -268,5 +270,6 @@ export type PersistPatch = {
   filterLearning?: FilterLearningSnapshot;
   activeFilters?: string[];
   mailbox?: Mailbox;
+  spamSeenAt?: number;
   emailNicknames?: Record<string, string>;
 };

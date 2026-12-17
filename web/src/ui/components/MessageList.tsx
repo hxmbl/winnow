@@ -1804,6 +1804,11 @@ function MessageList({
       // Held still long enough to select: this touch is no longer a swipe.
       if (swipeRef.current && !swipeRef.current.active) swipeRef.current = null;
       const { selection: current, onSelectionChange: change } = live.current;
+      // Where the finger rests now. The drag starts here, so a scroll before the finger
+      // moves (the list settling at its end as select mode's chrome comes in) finds the
+      // pressed row, not (0, 0): that read as a slide to the top, selected up to the top
+      // row and edge-scrolled the list there (STRM-866).
+      const at = longPress.current.point() ?? { x: 0, y: 0 };
       anchorRef.current = fired;
       const next = current.size === 0 ? new Set([fired]) : toggleId(current, fired);
       change(next);
@@ -1815,13 +1820,13 @@ function MessageList({
           pointerId,
           pointerType,
           anchor: fired,
-          x: 0,
-          y: 0,
+          x: at.x,
+          y: at.y,
           base: next,
           before: current,
           active: false,
-          lastX: 0,
-          lastY: 0,
+          lastX: at.x,
+          lastY: at.y,
           frame: null,
         };
         activateDrag();

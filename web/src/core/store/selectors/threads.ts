@@ -17,6 +17,27 @@ export function threadKeyOf(email: Email): string {
 }
 
 /**
+ * The ids of every message in `email`'s conversation that sits in the same mailbox as it,
+ * `email` included, in `all`'s order: what one list row stands for, and what a swipe on
+ * that row acts on (STRM-859). Copies of the thread elsewhere (a sent reply beside an
+ * Inbox row, a message already in the Trash) are not the row's and are left alone.
+ * `sameList` narrows "same mailbox" further where one mailbox lists as two (Archive and
+ * Snoozed, which are both `archive` in Gmail).
+ */
+export function threadIdsInMailbox(
+  all: readonly Email[],
+  email: Email,
+  sameList: (other: Email) => boolean = () => true,
+): number[] {
+  const key = threadKeyOf(email);
+  const ids: number[] = [];
+  for (const other of all) {
+    if (other.id === email.id || (other.mailbox === email.mailbox && threadKeyOf(other) === key && sameList(other))) ids.push(other.id);
+  }
+  return ids;
+}
+
+/**
  * The row in `threads` that shows message `id`, or `-1`.
  *
  * The row whose representative it is first, and otherwise the row of its conversation —

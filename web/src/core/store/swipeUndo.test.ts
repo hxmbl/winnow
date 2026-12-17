@@ -165,6 +165,74 @@ describe("swipe to Trash", () => {
   });
 });
 
+describe("a swipe acts on the whole conversation (STRM-859)", () => {
+  // Thread t-1 has two Inbox messages and a sent reply; 4 is another thread in the Inbox,
+  // and 5 an old message of t-1 already in the Trash.
+  const threaded = () => [
+    { ...mail(1, "inbox"), threadId: "t-1" },
+    { ...mail(2, "inbox", false), threadId: "t-1" },
+    { ...mail(3, "sent", false), threadId: "t-1" },
+    { ...mail(4, "inbox"), threadId: "t-2" },
+    { ...mail(5, "trash", false), threadId: "t-1" },
+  ];
+  const where = (store: WinnowStore) =>
+    Object.fromEntries(store.getSnapshot().all.map((email) => [email.id, email.mailbox]));
+
+  it("Trash takes every message of the row's conversation in this mailbox, and nothing else", async () => {
+    const live = liveBackend(threaded());
+    const store = new WinnowStore({ backend: live.backend });
+    await store.connect(live.backend, { email: "me@example.com" });
+    const row = store.view.threads.find((candidate) => candidate.key === "t-1")!;
+    expect(row.messageCount).toBe(2);
+    store.moveThreadWithUndo(row.representative.id, "trash");
+    expect(where(store)).toEqual({ 1: "trash", 2: "trash", 3: "sent", 4: "inbox", 5: "trash" });
+    expect(store.view.threads.map((candidate) => candidate.key)).toEqual(["t-2"]);
+    expect(store.getSnapshot().undo).toMatchObject({ label: "Moved 2 to Trash." });
+    await flush();
+    expect(live.moves.map(([id]) => id).sort()).toEqual([1, 2]);
+  });
+
+  it("is one Undo that puts the whole conversation back as it was, and one Redo", () => {
+    const store = new WinnowStore({ seed: threaded() });
+    store.moveThreadWithUndo(2, "trash");
+    store.undoLast();
+    expect(where(store)).toEqual({ 1: "inbox", 2: "inbox", 3: "sent", 4: "inbox", 5: "trash" });
+    expect(store.getSnapshot().all.find((email) => email.id === 1)?.unread).toBe(true);
+    expect(store.view.threads.find((candidate) => candidate.key === "t-1")?.messageCount).toBe(2);
+    store.redoLast();
+    expect(where(store)).toMatchObject({ 1: "trash", 2: "trash", 4: "inbox" });
+  });
+
+  it("Restore from the Trash brings back the conversation's Trash messages only", () => {
+    const store = new WinnowStore({ seed: threaded() });
+    store.moveThreadWithUndo(1, "trash");
+    store.dismissUndo();
+    store.setMailbox("trash");
+    const row = store.view.threads.find((candidate) => candidate.key === "t-1")!;
+    expect(row.messageCount).toBe(3);
+    store.moveThreadWithUndo(row.representative.id, "inbox");
+    expect(where(store)).toEqual({ 1: "inbox", 2: "inbox", 3: "sent", 4: "inbox", 5: "inbox" });
+    expect(store.getSnapshot().undo).toMatchObject({ label: "Moved 3 to Inbox." });
+  });
+
+  it("a conversation of one moves just that message, worded as before", () => {
+    const store = new WinnowStore({ seed: threaded() });
+    store.moveThreadWithUndo(4, "trash");
+    expect(where(store)).toMatchObject({ 1: "inbox", 2: "inbox", 4: "trash" });
+    expect(store.getSnapshot().undo).toMatchObject({ label: "Moved to Trash." });
+  });
+
+  it("Mark read clears every unread message of the row's conversation in this mailbox", () => {
+    const store = new WinnowStore({ seed: [...threaded(), { ...mail(6, "inbox"), threadId: "t-1", receivedAt: 1 }] });
+    const row = store.view.threads.find((candidate) => candidate.key === "t-1")!;
+    expect(row.unread).toBe(true);
+    store.markThreadRead(row.representative.id);
+    const unread = store.getSnapshot().all.filter((email) => email.unread).map((email) => email.id);
+    expect(unread).toEqual([4]);
+    expect(store.view.threads.find((candidate) => candidate.key === "t-1")?.unread).toBe(false);
+  });
+});
+
 describe("swipe to discard a draft", () => {
   it("takes the row out now and deletes Gmail's copy only when the offer is let go", async () => {
     const live = liveBackend([mail(1, "inbox")], [draft(11, "r-1"), draft(12, "r-2")]);

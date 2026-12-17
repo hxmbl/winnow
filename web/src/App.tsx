@@ -160,6 +160,8 @@ import { DriveConsent } from "./ui/components/DriveConsent";
 import { DriveGrantNeeded } from "./ui/components/DriveGrantNeeded";
 import { pictureNotice } from "./ui/pictureNotice";
 import { PictureNotice } from "./ui/components/PictureNotice";
+import { SpamNotice } from "./ui/components/SpamNotice";
+import { newSpamCount, spamNoticeShown } from "./ui/spamNotice";
 import type { OfflineQueue } from "./core/offline/queue";
 import { useSyncIndicator } from "./ui/useSyncIndicator";
 import { ComposerAttachments, type AttachmentAdder } from "./ui/components/ComposerAttachments";
@@ -283,6 +285,8 @@ export function App({ store, existingInstall = true }: Props) {
    * floating controls (the dock's compose button and pill, see `index.css`). Phone only.
    */
   const leftHanded = phone && preferences.leftHanded;
+  // The Inbox's spam notice (STRM-831): counted once per mailbox reading, not per render.
+  const spamCount = useMemo(() => newSpamCount(snapshot.all, snapshot.spamSeenAt), [snapshot.all, snapshot.spamSeenAt]);
   /**
    * Blur sensitive info (Settings → Privacy): the document watcher in
    * `ui/censorDom.ts`. A layout effect, so with it already on at launch the first paint
@@ -3365,6 +3369,14 @@ const listView = `${viewKey(emptyContext)}|${preferences.sortBy}|${preferences.s
       }}
     />
   ) : null;
+  /** "3 new emails classified as spam" (`ui/spamNotice.ts`), at the top of the Inbox. */
+  const spamNoticeEl = spamNoticeShown(snapshot.mailbox, spamCount) ? (
+    <SpamNotice
+      count={spamCount}
+      onOpen={() => store.setMailbox("spam")}
+      onDismiss={() => store.dismissSpamNotice()}
+    />
+  ) : null;
   const connectNotice = connectError ? (
     <div role="alert" className="px-4 pb-2 text-meta font-medium text-danger">
               <ErrorText text={connectError} />
@@ -3709,10 +3721,11 @@ const listView = `${viewKey(emptyContext)}|${preferences.sortBy}|${preferences.s
             switchView={viewKey(emptyContext)}
             lead={
               phone ? (
-                snapshot.account === null || connectNotice || pictureNoticeEl ? (
+                snapshot.account === null || connectNotice || spamNoticeEl || pictureNoticeEl ? (
                   <>
                     {snapshot.account === null && compactBriefing}
                     {connectNotice}
+                    {spamNoticeEl}
                     {pictureNoticeEl}
                   </>
                 ) : undefined
@@ -3720,6 +3733,7 @@ const listView = `${viewKey(emptyContext)}|${preferences.sortBy}|${preferences.s
                 <>
                   {briefing}
                   {connectNotice}
+                  {spamNoticeEl}
                   {pictureNoticeEl}
                 </>
               )
