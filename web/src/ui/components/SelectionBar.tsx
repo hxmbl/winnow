@@ -5,13 +5,19 @@
  * selected; on a phone it replaces the top bar (select mode), at thumb size, with Cancel
  * where the mark was. Same verbs in both: archive (whatever that means in this mailbox),
  * delete, read or unread, move to another mailbox, and clear.
+ *
+ * The phone's count is the number alone ("selected" is read out, not drawn) and never
+ * truncates (STRM-866: at 390px "14 selected" had shrunk to "14 …"). Seven 44px targets and
+ * a count do not fit under 380px, so there Snooze, Move to and Change smart filters fold
+ * into a More menu (`selectionMoreEntries`) and the count keeps its room down to 320px.
+ * Both sets are in the DOM and a viewport query picks one, so nothing is measured.
  */
 
 import { useRef, useState } from "react";
-import { AlarmClock, AlarmClockOff, Archive, ArchiveRestore, FolderInput, ListFilter, MailMinus, MailOpen, Trash2, X } from "lucide-react";
+import { AlarmClock, AlarmClockOff, Archive, ArchiveRestore, EllipsisVertical, FolderInput, ListFilter, MailMinus, MailOpen, Trash2, X } from "lucide-react";
 import type { Mailbox } from "../../core/model/email";
 import { MAILBOX_LABEL } from "../../core/model/email";
-import { archiveLabel, moveTargets } from "../menus";
+import { archiveLabel, moveTargets, selectionMoreEntries } from "../menus";
 import { Menu } from "./Menu";
 import { anchorFromElement, type MenuAnchor } from "../menuPlacement";
 import { Icon, type IconSize } from "./Icon";
@@ -51,12 +57,23 @@ export function SelectionBar({
   const trashText = scheduled ? "Cancel schedule" : mailbox === "trash" ? "Delete forever" : "Delete";
   const moveButton = useRef<HTMLButtonElement>(null);
   const [moveAnchor, setMoveAnchor] = useState<MenuAnchor | null>(null);
+  const moreButton = useRef<HTMLButtonElement>(null);
+  const [moreAnchor, setMoreAnchor] = useState<MenuAnchor | null>(null);
+  const moreEntries = phone
+    ? selectionMoreEntries(mailbox, {
+        snooze: onSnooze && (() => moreButton.current && onSnooze(moreButton.current)),
+        move: onMove,
+        changeFilters: onChangeFilters,
+      })
+    : [];
 
   const button = phone
     ? "flex h-11 w-11 shrink-0 items-center justify-center rounded-ctl text-ink-icon transition-colors active:bg-surface-active focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus-ring"
     : "flex h-8 shrink-0 items-center gap-1.5 rounded-ctl px-2.5 text-meta font-medium text-ink-body transition-colors hover:bg-sheen hover:text-ink focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus-ring";
   const iconSize: IconSize = phone ? 20 : 16;
   const label = (text: string) => (phone ? <span className="sr-only">{text}</span> : <span>{text}</span>);
+  // What folds into More on a narrow phone (see the header): hidden there, shown above it.
+  const foldable = phone && moreEntries.length > 0 ? `${button} max-[380px]:hidden` : button;
 
   return (
     <div
@@ -77,9 +94,20 @@ export function SelectionBar({
       <span
         aria-live="polite"
         data-selection-count={count}
-        className={`min-w-0 truncate pl-1 pr-2 tabular-nums text-ink ${phone ? "text-read font-semibold" : "text-ui font-semibold"}`}
+        className={
+          phone
+            ? "shrink-0 whitespace-nowrap pl-1 pr-1 tabular-nums text-read font-semibold text-ink"
+            : "min-w-0 truncate pl-1 pr-2 tabular-nums text-ui font-semibold text-ink"
+        }
       >
-        {count} selected
+        {phone ? (
+          <>
+            {count}
+            <span className="sr-only"> selected</span>
+          </>
+        ) : (
+          `${count} selected`
+        )}
       </span>
       <span className="flex-1" />
       {archive && (
@@ -102,7 +130,7 @@ export function SelectionBar({
           onClick={(event) => onSnooze(event.currentTarget)}
           aria-label={phone ? "Snooze" : undefined}
           title="Snooze (b)"
-          className={button}
+          className={foldable}
         >
           <Icon icon={AlarmClock} size={iconSize} />
           {label("Snooze")}
@@ -137,7 +165,7 @@ export function SelectionBar({
         aria-expanded={moveAnchor !== null}
         aria-label={phone ? "Move to" : undefined}
         onClick={(event) => setMoveAnchor(anchorFromElement(event.currentTarget))}
-        className={button}
+        className={foldable}
       >
         <Icon icon={FolderInput} size={iconSize} />
         {label("Move to")}
@@ -150,11 +178,35 @@ export function SelectionBar({
           onClick={onChangeFilters}
           aria-label={phone ? "Change smart filters" : undefined}
           title="Change smart filters…"
-          className={button}
+          className={foldable}
         >
           <Icon icon={ListFilter} size={iconSize} />
           {label("Filters")}
         </button>
+      )}
+      {moreEntries.length > 0 && (
+        <button
+          ref={moreButton}
+          type="button"
+          data-selection-more=""
+          aria-haspopup="menu"
+          aria-expanded={moreAnchor !== null}
+          aria-label="More actions"
+          onClick={(event) => setMoreAnchor(anchorFromElement(event.currentTarget))}
+          className={`${button} min-[380px]:hidden`}
+        >
+          <Icon icon={EllipsisVertical} size={iconSize} />
+        </button>
+      )}
+      {moreAnchor && (
+        <Menu
+          label="More actions"
+          testId="selection-more"
+          anchor={moreAnchor}
+          returnFocus={moreButton.current}
+          onClose={() => setMoreAnchor(null)}
+          items={moreEntries}
+        />
       )}
       {moveAnchor && (
         <Menu

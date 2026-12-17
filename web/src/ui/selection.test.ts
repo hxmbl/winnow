@@ -100,6 +100,37 @@ describe("long-press", () => {
     expect(press.tick(100)).toBeNull();
     expect(press.up()).toBe(false);
   });
+
+  // STRM-866: the range drag a fired press starts is seeded from here. Seeded at (0, 0),
+  // the first scroll event before the finger moved selected up to the top row.
+  it("knows where the finger rests, for the drag that a fired press starts", () => {
+    const press = new LongPress();
+    expect(press.point()).toBeNull();
+    press.down(30, 120, 700, 0);
+    expect(press.point()).toEqual({ x: 120, y: 700 });
+    press.move(123, 704);
+    expect(press.tick(LONG_PRESS_MS)).toBe(30);
+    expect(press.point()).toEqual({ x: 123, y: 704 });
+    press.up();
+    expect(press.point()).toBeNull();
+  });
+
+  it("has no point once the finger moved off into a scroll, or the press was cancelled", () => {
+    const press = new LongPress();
+    press.down(30, 100, 100, 0);
+    press.move(100, 100 + TOUCH_SLOP + 5);
+    expect(press.point()).toBeNull();
+    press.down(31, 100, 100, 0);
+    press.cancel();
+    expect(press.point()).toBeNull();
+  });
+
+  it("a drag that has not moved from the pressed row keeps the selection as it was", () => {
+    // The last row pressed at the bottom of a scrolled list, with three already chosen.
+    const order = [1, 2, 3, 4, 5, 6, 7, 8];
+    const base = new Set([2, 4, 6, 8]);
+    expect(sameSelection(dragSelection(base, order, 8, 8), base)).toBe(true);
+  });
 });
 
 describe("dragging from an avatar", () => {
