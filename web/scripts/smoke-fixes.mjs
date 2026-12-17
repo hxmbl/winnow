@@ -514,7 +514,66 @@ export async function smokeFixes({ browser, URL, check, section, errors, shots =
     await ctx.close();
   }
 
+  await spamNoticeChecks({ browser, URL, check, section, errors });
   await demoChecks({ browser, URL, check, section, errors });
+}
+
+/**
+ * STRM-831: the Inbox's "N new emails classified as spam" notice, on a signed-in account
+ * (the demo keeps no marker and shows none). Spam that arrives after the account was
+ * opened counts; Dismiss and opening Spam both reset it.
+ */
+async function spamNoticeChecks({ browser, URL, check, section, errors }) {
+  section("spam notice");
+  for (const viewport of [
+    { width: 1280, height: 860 },
+    { width: 390, height: 844 },
+  ]) {
+    const phone = viewport.width < 640;
+    const where = phone ? "phone" : "desktop";
+    const { ctx, state } = await signedInContext(browser, { viewport, hasTouch: phone, isMobile: phone });
+    const p = await ctx.newPage();
+    p.on("pageerror", (error) => errors.push(String(error)));
+    await p.goto(URL, { waitUntil: "domcontentloaded" });
+    await p.waitForSelector("[data-row-count] [data-row-id]", { timeout: 20_000 });
+    await p.waitForTimeout(500);
+    const notice = p.locator("[data-spam-notice]");
+    check(`${where}: no spam notice with nothing new in Spam`, (await notice.count()) === 0);
+    const arrive = async (id) => {
+      state.markSpam(id);
+      // The store's own refresh, without the gesture: a focus wakes the foreground sync,
+      // which ignores a second wake within 2 s, so try again past that.
+      for (let attempt = 0; attempt < 4; attempt += 1) {
+        await p.evaluate(() => window.dispatchEvent(new Event("focus")));
+        const seen = await p.waitForSelector("[data-spam-notice]", { timeout: 2_500 }).then(() => true, () => false);
+        if (seen) return true;
+      }
+      return false;
+    };
+    const shown = await arrive("f0");
+    const text = shown ? ((await notice.textContent()) ?? "") : "";
+    check(`${where}: new spam shows the notice, worded for one`, shown && text.includes("1 new email classified as spam"), text);
+    const close = notice.locator("[data-spam-notice-dismiss]");
+    check(`${where}: its close is a named icon button`, (await close.getAttribute("aria-label")) === "Dismiss spam notice");
+    if (phone) await close.tap();
+    else await close.click();
+    await p.waitForTimeout(200);
+    check(`${where}: dismissing hides it`, (await notice.count()) === 0);
+    const again = await arrive("f1");
+    const count = again ? await notice.getAttribute("data-spam-notice") : null;
+    check(`${where}: more spam brings it back, counting only what is new`, count === "1", String(count));
+    if (!again) {
+      await ctx.close();
+      continue;
+    }
+    const open = notice.locator("[data-spam-notice-open]");
+    if (phone) await open.tap();
+    else await open.click();
+    await p.waitForTimeout(400);
+    const inSpam = await p.waitForFunction(() => [...document.querySelectorAll("[data-message-id]")].some((el) => el.textContent?.includes("Fake mail 1")), null, { timeout: 5_000 }).then(() => true, () => false);
+    check(`${where}: Open Spam Folder opens Spam`, inSpam && (await notice.count()) === 0);
+    await ctx.close();
+  }
 }
 
 async function demoChecks({ browser, URL, check, section, errors }) {

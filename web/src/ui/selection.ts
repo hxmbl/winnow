@@ -99,6 +99,8 @@ export function orderedSelection(selection: Selection, order: readonly number[])
  */
 export class LongPress {
   private start: { x: number; y: number; at: number; id: number } | null = null;
+  /** Where the finger is now, as far as the press knows: the down point, then each move within the slop. */
+  private last: { x: number; y: number } | null = null;
   private fired = false;
 
   constructor(
@@ -108,6 +110,7 @@ export class LongPress {
 
   down(id: number, x: number, y: number, at: number): void {
     this.start = { x, y, at, id };
+    this.last = { x, y };
     this.fired = false;
   }
 
@@ -115,7 +118,18 @@ export class LongPress {
   move(x: number, y: number): boolean {
     if (!this.start) return false;
     if (Math.hypot(x - this.start.x, y - this.start.y) > this.slop) this.start = null;
+    else this.last = { x, y };
     return this.start !== null;
+  }
+
+  /**
+   * Where the finger rests while the press is held, or null with no press. A fired
+   * press starts a range drag from here (STRM-866): a drag seeded at (0, 0) instead read
+   * the first scroll event before the finger moved as a slide to the top of the list,
+   * selected up to the top row and edge-scrolled there.
+   */
+  point(): { x: number; y: number } | null {
+    return this.start ? this.last : null;
   }
 
   /** The id to select if the hold has just become long enough, once. */
@@ -130,12 +144,14 @@ export class LongPress {
   up(): boolean {
     const fired = this.fired;
     this.start = null;
+    this.last = null;
     this.fired = false;
     return fired;
   }
 
   cancel(): void {
     this.start = null;
+    this.last = null;
     this.fired = false;
   }
 }

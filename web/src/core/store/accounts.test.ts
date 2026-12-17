@@ -81,6 +81,59 @@ describe("entering an account", () => {
   });
 });
 
+describe("what counts as new in Spam (STRM-831)", () => {
+  const T = 1_700_000_000_000;
+  const setup = (saved: { spamSeenAt?: number | null; mailbox?: "inbox" | "spam" } = {}) => {
+    const writes: Record<string, unknown>[] = [];
+    const store = new WinnowStore();
+    store.now = () => T;
+    store.attach({ onPersist: (patch) => writes.push(patch) });
+    store.enterAccount("acct1xx", saved, [email("s1", { mailbox: "spam", receivedAt: T - 10 })]);
+    const marks = () => writes.filter((patch) => "spamSeenAt" in patch).map((patch) => patch.spamSeenAt);
+    return { store, marks };
+  };
+
+  it("keeps the account's saved marker", () => {
+    const { store, marks } = setup({ spamSeenAt: T - 100 });
+    expect(store.getSnapshot().spamSeenAt).toBe(T - 100);
+    expect(marks()).toEqual([]);
+  });
+
+  it("starts an account with no marker from now, and writes it when the account connects", async () => {
+    const { store, marks } = setup();
+    expect(store.getSnapshot().spamSeenAt).toBe(T);
+    expect(marks()).toEqual([]);
+    await store.connect(backend(), { email: "a@x.example" });
+    expect(marks()).toEqual([T]);
+  });
+
+  it("opening Spam, leaving it, or dismissing the notice moves the marker to now", () => {
+    const { store, marks } = setup({ spamSeenAt: T - 100 });
+    let clock = T + 5;
+    store.now = () => clock;
+    store.setMailbox("archive");
+    expect(marks()).toEqual([]);
+    store.setMailbox("spam");
+    clock += 5;
+    store.setMailbox("inbox");
+    clock += 5;
+    store.dismissSpamNotice();
+    expect(marks()).toEqual([T + 5, T + 10, T + 15]);
+    expect(store.getSnapshot().spamSeenAt).toBe(T + 15);
+  });
+
+  it("opening straight into Spam counts as a look", () => {
+    const { store } = setup({ spamSeenAt: T - 100, mailbox: "spam" });
+    expect(store.getSnapshot().spamSeenAt).toBe(T);
+  });
+
+  it("the demo keeps no marker", () => {
+    const store = new WinnowStore();
+    store.dismissSpamNotice();
+    expect(store.getSnapshot().spamSeenAt).toBeNull();
+  });
+});
+
 describe("opening a notification's message", () => {
   it("opens the cached copy in the reader", async () => {
     const store = new WinnowStore();

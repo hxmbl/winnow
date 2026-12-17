@@ -51,4 +51,15 @@ describe("account state storage", () => {
     expect(loadAccountState(storage, "acct2xx").mailbox).toBe("archive");
     expect(loadAccountState(storage, null).mailbox).toBeNull();
   });
+
+  it("keeps when the account last looked at Spam, per account, and refuses junk (STRM-831)", () => {
+    const storage = memoryBacking();
+    persistAccountState(storage, "acct2xx", { spamSeenAt: 1_700_000_000_000 });
+    expect(loadAccountState(storage, "acct2xx").spamSeenAt).toBe(1_700_000_000_000);
+    expect(loadAccountState(storage, "acct3xx").spamSeenAt).toBeNull();
+    for (const junk of ["soon", null, {}]) {
+      storage.setItem(keyFor(ACCOUNT_STATE_KEYS.spamSeen, "acct2xx"), JSON.stringify(junk));
+      expect(loadAccountState(storage, "acct2xx").spamSeenAt).toBeNull();
+    }
+  });
 });
