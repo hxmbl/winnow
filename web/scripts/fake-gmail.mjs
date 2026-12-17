@@ -8,6 +8,8 @@
  * `failProfile` makes /profile answer 500 that many times first (a connect that fails).
  * `html` gives some messages an HTML body: `{ f0: { from, subject, html, text? } }`, sent
  * as multipart/alternative the way a newsletter arrives.
+ * `state.markSpam(id)` makes a message a fresh arrival that Gmail filed into Spam: history
+ * reports it, and the next sync reads it back with `SPAM`, no `INBOX`, and received now.
  * `state.expunge(id)` deletes a message for good, as another client emptying it from the
  * Trash would: history reports it (`messagesDeleted`, Gmail's `{ message: { id } }` shape)
  * unless `{ quiet: true }`, its reads answer 404, and the id listing
@@ -24,10 +26,18 @@ export async function signedInContext(browser, options = {}, { count = 12, failP
   const touched = new Set();
   let profileFailures = failProfile;
   const deleted = new Set();
+  /** When `markSpam` had a message arrive, for its `internalDate` and `Date`. */
+  const arrived = new Map();
   const state = {
     moves, labels, profileCalls: 0, tokenCalls: 0, gmailCalls: 0, down: false, expired: false,
     /** Ids whose whole message was read (`format=full`), in order. */
     fullReads: [],
+    markSpam(id) {
+      labels.set(id, ["SPAM", "UNREAD"]);
+      arrived.set(id, Date.now());
+      touched.add(id);
+      historyId += 1;
+    },
     expunge(id, { quiet = false } = {}) {
       const at = ids.indexOf(id);
       if (at >= 0) ids.splice(at, 1);
@@ -88,19 +98,20 @@ export async function signedInContext(browser, options = {}, { count = 12, failP
     if (one && url.searchParams.get("format") === "full") state.fullReads.push(one[1]);
     if (one) {
       const n = Number(one[1].slice(1));
+      const at = arrived.get(one[1]) ?? Date.now() - n * 3_600_000;
       const rich = html[one[1]];
       if (rich) {
         const text = rich.text ?? rich.subject;
         return json(route, {
           id: one[1], threadId: `t-${one[1]}`, labelIds: labels.get(one[1]), snippet: text.slice(0, 120),
-          internalDate: String(Date.now() - n * 3_600_000), sizeEstimate: rich.html.length,
+          internalDate: String(at), sizeEstimate: rich.html.length,
           payload: {
             mimeType: "multipart/alternative",
             headers: [
               { name: "From", value: rich.from },
               { name: "To", value: "me@winnow.example" },
               { name: "Subject", value: rich.subject },
-              { name: "Date", value: new Date(Date.now() - n * 3_600_000).toUTCString() },
+              { name: "Date", value: new Date(at).toUTCString() },
             ],
             body: { size: 0 },
             parts: [
@@ -114,11 +125,11 @@ export async function signedInContext(browser, options = {}, { count = 12, failP
         { name: "From", value: `Sender ${n} <s${n}@fake.example>` },
         { name: "To", value: "me@winnow.example" },
         { name: "Subject", value: `Fake mail ${n}` },
-        { name: "Date", value: new Date(Date.now() - n * 3_600_000).toUTCString() },
+        { name: "Date", value: new Date(at).toUTCString() },
       ];
       return json(route, {
         id: one[1], threadId: `t-${one[1]}`, labelIds: labels.get(one[1]), snippet: `Fake mail ${n}`,
-        internalDate: String(Date.now() - n * 3_600_000), sizeEstimate: 900,
+        internalDate: String(at), sizeEstimate: 900,
         payload: { mimeType: "text/plain", headers, body: { size: 10, data: b64(`Fake mail ${n}`) } },
       });
     }

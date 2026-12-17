@@ -14,6 +14,10 @@ adds. See `native/README.md`, "Cutting a release".
 
 ## [Unreleased]
 
+### Added
+
+- The Inbox now tells you when new mail lands in Spam: "3 new emails classified as spam", with Open Spam Folder and a close. It counts what arrived since you last opened Spam or dismissed it, per account, on phone and desktop (STRM-831).
+
 ### Changed
 
 - Swiping a conversation on a phone now trashes (or, in the Trash, restores) the whole conversation in that mailbox, with one Undo, instead of only its newest message; Mark read clears the whole conversation too (STRM-859).

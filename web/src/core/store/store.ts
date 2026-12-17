@@ -271,6 +271,8 @@ export class WinnowStore {
 
   /** Email nicknames for the current account. */
   private emailNicknames: EmailNicknames = {};
+  /** `enterAccount` started the account's spam marker from now; it is not in storage yet. */
+  private spamSeenUnsaved = false;
 
   /**
    * Undo handles for in-flight mutations, keyed by message id.
@@ -361,6 +363,7 @@ export class WinnowStore {
       snoozes: this.snoozeBase,
       scheduled: this.scheduleBase,
       mailbox: "inbox",
+      spamSeenAt: null,
       activeFilters: [],
       searchQuery: "",
       selectedId: null,
@@ -705,6 +708,7 @@ export class WinnowStore {
     });
     this.draftsGeneration += 1;
     if (this.state.mailbox === "drafts") void this.refreshDrafts();
+    this.saveSpamSeen();
     await this.runSync({ initial: true });
     this.wakeDue();
     // The retained connection only exists so a *failed* connect can be retried;
@@ -1188,11 +1192,28 @@ export class WinnowStore {
     // being true. Letting it go is what a draft discard waits for, so that runs now.
     this.settleUndo();
     this.cancelPrefetchWindow();
-    this.set({ mailbox, selectedId: null, cursorIndex: NO_CURSOR, activeFilters: [], undo: null, redo: null }, {
+    // Into Spam or out of it is a look at it: what is there now is no longer new.
+    const spamSeen = (mailbox === "spam" || this.state.mailbox === "spam") && this.state.accountId !== null ? { spamSeenAt: this.now() } : {};
+    this.set({ mailbox, selectedId: null, cursorIndex: NO_CURSOR, activeFilters: [], undo: null, redo: null, ...spamSeen }, {
       mailbox,
       activeFilters: [],
+      ...spamSeen,
     });
     if (mailbox === "drafts") void this.refreshDrafts();
+  }
+
+  /** Write a spam marker `enterAccount` made up, so the next launch counts from it too. */
+  private saveSpamSeen(): void {
+    if (!this.spamSeenUnsaved) return;
+    this.spamSeenUnsaved = false;
+    if (this.state.spamSeenAt !== null) this.onPersist?.({ spamSeenAt: this.state.spamSeenAt });
+  }
+
+  /** The Inbox's spam notice was dismissed: what is in Spam now is no longer new (STRM-831). */
+  dismissSpamNotice(): void {
+    if (this.state.accountId === null) return;
+    const spamSeenAt = this.now();
+    this.set({ spamSeenAt }, { spamSeenAt });
   }
 
   /** The messages the list draws from (before filters and search). */
@@ -2353,6 +2374,11 @@ export class WinnowStore {
     const filters = (saved.activeFilters ?? [])
       .map(parseFilterKey)
       .filter((filter): filter is FilterId => filter !== null);
+    const mailbox = isMailboxOrView(saved.mailbox) ? saved.mailbox : "inbox";
+    // Opening straight into Spam is a look at it; an account with no marker yet starts
+    // from now (see `StoreState.spamSeenAt`).
+    const spamSeenAt =
+      id !== null && (mailbox === "spam" || typeof saved.spamSeenAt !== "number") ? this.now() : (saved.spamSeenAt ?? null);
     this.state = {
       ...this.state,
       accountId: id,
@@ -2367,7 +2393,8 @@ export class WinnowStore {
       cursorIndex: NO_CURSOR,
       activeFilters: filters,
       searchQuery: "",
-      mailbox: isMailboxOrView(saved.mailbox) ? saved.mailbox : "inbox",
+      mailbox,
+      spamSeenAt,
       overlay: "none",
       syncing: false,
       undo: null,
@@ -2390,6 +2417,9 @@ export class WinnowStore {
       learning: saved.learning ? LearningModel.fromSnapshot(saved.learning) : LearningModel.initial(),
       filterLearning: saved.filterLearning ? FilterLearning.fromSnapshot(saved.filterLearning) : FilterLearning.empty(),
     };
+    // A made-up marker is written when the account connects, not here: switching
+    // accounts persists nothing on the way.
+    this.spamSeenUnsaved = spamSeenAt !== null && spamSeenAt !== saved.spamSeenAt;
     this.notify();
   }
 
@@ -2513,6 +2543,7 @@ export class WinnowStore {
       activeFilters: [],
       searchQuery: "",
       mailbox: "inbox",
+      spamSeenAt: null,
       overlay: "none",
       syncing: false,
       undo: null,
