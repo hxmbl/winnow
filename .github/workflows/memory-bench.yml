@@ -1,0 +1,44 @@
+name: Memory benchmark
+
+# The long-session benchmark is too slow for every pull request, so it runs on a
+# schedule against the default branch and on demand. A plateau/byte-budget failure here
+# means a change made retained memory grow with session length, which the unit tests
+# cannot see.
+on:
+  schedule:
+    # Mondays, 04:17 UTC, off the hour to avoid the busiest runner window.
+    - cron: "17 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  long-session:
+    name: Long-session memory
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      # WINNOW_BENCH=1 and --expose-gc are in the script. The assertions are shape
+      # checks (plateau per open, cache inside its budget, queue inside its cap), so
+      # different runner hardware changes the printed numbers without failing the job.
+      - name: Run the long-session benchmark
+        run: npm run bench:memory

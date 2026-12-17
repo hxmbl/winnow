@@ -79,6 +79,7 @@ import {
 } from "../mail/scheduledSend";
 
 import {
+  BODY_CONCURRENCY,
   BODY_QUEUE_CAPACITY,
   DEFAULT_PREFERENCES,
   NO_CURSOR,
@@ -137,12 +138,6 @@ export type { SmartFilterChange };
  * ticks faster than its own display resolution pays for nothing.
  */
 const CLOCK_INTERVAL_MS = 60_000;
-
-/**
- * Bodies in flight at once. Small on purpose: prefetch shares the quota bucket with
- * sync, and an opened message (high priority) must never wait behind more than this.
- */
-const BODY_CONCURRENCY = 2;
 
 /** At most how often sync progress re-renders. */
 

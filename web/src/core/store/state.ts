@@ -81,6 +81,12 @@ export const PREFETCH_THREAD_MAX = 8;
  */
 export const BODY_QUEUE_CAPACITY = 32;
 
+/**
+ * Bodies in flight at once. Small on purpose: prefetch shares the quota bucket with
+ * sync, and an opened message (high priority) must never wait behind more than this.
+ */
+export const BODY_CONCURRENCY = 2;
+
 /** The question asked when the offline cache could not be written. Wording is the owner's. */
 export const STORAGE_PROMPT =
   "This is a large mailbox, Winnow requires them to be saved, are you sure you would like to save this?";
