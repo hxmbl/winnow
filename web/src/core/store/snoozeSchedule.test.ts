@@ -246,6 +246,103 @@ describe("unsnoozing and moving", () => {
   });
 });
 
+describe("Undo of a move out of Snoozed (STRM-930)", () => {
+  const records = (store: WinnowStore) => store.getSnapshot().snoozes.snoozed;
+  const stored = (backing: ReturnType<typeof memoryBacking>) => JSON.parse(backing.getItem("winnow.snooze.v1")!).snoozed;
+
+  it("puts a single snoozed message back with its wake time, and it still wakes on time", () => {
+    const { store, tick } = demo();
+    store.snooze([3], T + 5 * HOUR);
+    store.dismissUndo();
+    const before = records(store)[0];
+    store.setMailbox("snoozed");
+    store.moveWithUndo(3, "trash");
+    expect(records(store)).toEqual([]);
+    store.undoLast();
+    expect(where(store, 3)?.mailbox).toBe("archive");
+    expect(records(store)).toEqual([before]);
+    expect(store.view.threads.map((row) => row.representative.snoozedUntil)).toEqual([T + 5 * HOUR]);
+    tick(5 * HOUR);
+    expect(store.wakeDue()).toBe(1);
+    expect(where(store, 3)).toMatchObject({ mailbox: "inbox", unread: true });
+  });
+
+  it("restores the whole conversation's record after a thread swipe, and Redo ends it again", () => {
+    const { store } = demo();
+    store.snooze([1], T + 2 * HOUR);
+    store.dismissUndo();
+    const before = records(store)[0];
+    expect(before?.gmailIds).toEqual(["g-1", "g-2"]);
+    store.setMailbox("snoozed");
+    store.moveThreadWithUndo(2, "trash");
+    expect([where(store, 1)?.mailbox, where(store, 2)?.mailbox]).toEqual(["trash", "trash"]);
+    expect(records(store)).toEqual([]);
+
+    store.undoLast();
+    expect([where(store, 1)?.mailbox, where(store, 2)?.mailbox]).toEqual(["archive", "archive"]);
+    expect(records(store)).toEqual([before]);
+    expect(store.view.threads[0]?.messageCount).toBe(2);
+
+    store.redoLast();
+    expect([where(store, 1)?.mailbox, where(store, 2)?.mailbox]).toEqual(["trash", "trash"]);
+    expect(records(store)).toEqual([]);
+    store.undoLast();
+    expect(records(store)).toEqual([before]);
+  });
+
+  it("restores each of several snoozes moved at once, each with its own time", () => {
+    const { store } = demo();
+    store.snooze([1], T + 2 * HOUR);
+    store.snooze([3], T + 7 * HOUR);
+    store.dismissUndo();
+    const before = records(store);
+    store.setMailbox("snoozed");
+    store.moveManyWithUndo([1, 2, 3], "inbox");
+    expect(records(store)).toEqual([]);
+    store.undoLast();
+    expect(records(store)).toEqual(before);
+    expect([1, 2, 3].map((id) => where(store, id)?.mailbox)).toEqual(["archive", "archive", "archive"]);
+  });
+
+  it("stores the restored record, so a new launch still has it", () => {
+    const { store, backing } = demo();
+    store.snooze([3], T + 4 * HOUR);
+    store.dismissUndo();
+    store.moveWithUndo(3, "spam");
+    expect(stored(backing)).toEqual([]);
+    store.undoLast();
+    expect(stored(backing)).toEqual(records(store));
+    const again = new WinnowStore({ seed: seed(), storage: () => backing, now: T });
+    expect(again.snoozeFor("g-3")?.wakeAt).toBe(T + 4 * HOUR);
+    expect(again.getSnapshot().all.find((e) => e.id === 3)?.mailbox).toBe("archive");
+  });
+
+  it("leaves the snoozes alone when the moved mail was not snoozed", () => {
+    const { store, backing } = demo();
+    store.snooze([3], T + 4 * HOUR);
+    store.dismissUndo();
+    const before = records(store);
+    const raw = backing.getItem("winnow.snooze.v1");
+    store.moveManyWithUndo([4, 5], "trash");
+    store.undoLast();
+    expect([where(store, 4)?.mailbox, where(store, 5)?.mailbox]).toEqual(["inbox", "archive"]);
+    expect(records(store)).toBe(before);
+    expect(backing.getItem("winnow.snooze.v1")).toBe(raw);
+  });
+
+  it("labels a message moved to the Inbox as snoozed again on Undo", async () => {
+    const { store, calls } = await live([mail(1, "inbox"), mail(2, "inbox")]);
+    store.snooze([1], T + HOUR);
+    store.dismissUndo();
+    store.moveWithUndo(1, "inbox");
+    store.undoLast();
+    await flush();
+    expect(calls).toEqual(["snooze g-1 true", "snooze g-1 false", "snooze g-1 true"]);
+    expect(where(store, 1)?.mailbox).toBe("archive");
+    expect(store.snoozeFor("g-1")?.wakeAt).toBe(T + HOUR);
+  });
+});
+
 describe("against Gmail", () => {
   it("labels on snooze, unlabels unread on wake, and a sync that still lists it in the Inbox does not bring it back", async () => {
     const emails = [mail(1, "inbox"), mail(2, "inbox")];
