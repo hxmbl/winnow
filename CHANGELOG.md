@@ -14,6 +14,8 @@ adds. See `native/README.md`, "Cutting a release".
 
 ## [Unreleased]
 
+## [1.12.0] - 2026-12-19
+
 ### Added
 
 - The Inbox now tells you when new mail lands in Spam: "3 new emails classified as spam", with Open Spam Folder and a close. It counts what arrived since you last opened Spam or dismissed it, per account, on phone and desktop (STRM-831).
@@ -601,7 +603,8 @@ The first release of Winnow rebuilt as a React and Tauri desktop app, with the w
 - Multi-select, a sender menu and a Gmail-style context menu.
 - A phone layout, a floating sidebar over a soft blur, and light, dark and OLED themes with several accents.
 
-[Unreleased]: https://github.com/hxmbl/winnow/compare/v1.11.0...HEAD
+[Unreleased]: https://github.com/hxmbl/winnow/compare/v1.12.0...HEAD
+[1.12.0]: https://github.com/hxmbl/winnow/compare/v1.11.0...v1.12.0
 [1.11.0]: https://github.com/hxmbl/winnow/compare/v1.10.2...v1.11.0
 [1.10.2]: https://github.com/hxmbl/winnow/compare/v1.10.1...v1.10.2
 [1.10.1]: https://github.com/hxmbl/winnow/compare/v1.10.0...v1.10.1
