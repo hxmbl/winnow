@@ -14,6 +14,10 @@ adds. See `native/README.md`, "Cutting a release".
 
 ## [Unreleased]
 
+### Changed
+
+- Updated dependencies: Vite 8.4.4, TypeScript 7.1 and lucide-react 1.94 (icons). No changes to how Winnow works.
+
 ## [1.12.0] - 2026-12-19
 
 ### Added
