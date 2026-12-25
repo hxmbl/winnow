@@ -16,7 +16,7 @@ adds. See `native/README.md`, "Cutting a release".
 
 ### Changed
 
-- Updated dependencies: Vite 8.4.5, Tokio 1.55.0 and notify-rust (desktop notifications). No changes to how Winnow works.
+- Updated dependencies: Vite 8.4.5, Tokio 1.55.0, notify-rust (desktop notifications) and lucide-react 1.95 (icons). No changes to how Winnow works.
 
 ## [1.12.1] - 2026-12-21
 
