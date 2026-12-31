@@ -844,7 +844,7 @@
    */
   :root {
     /* The light frost, on the glass itself. `GLASS_BLUR` in `glass.ts`. */
-    --wn-glass-filter: blur(6px) saturate(1.8);
+    --wn-glass-filter: blur(2px) saturate(1.8);
     /* Pills settle rather than snap: background, opacity and the press scale. */
     --wn-glass-ease: cubic-bezier(0.22, 1, 0.36, 1);
     --wn-glass-motion: 200ms;
@@ -1058,6 +1058,10 @@
    *
    * Elsewhere it is the lean frost with the rim and sheen. Apple's native material, where
    * WebKit offers it, replaces all of it (the guarded block below).
+   *
+   * The rim and the sheen are light mode's: in dark every gleam layer is 0% (the owner
+   * picked the no-gleam dial, 2026-12-31), so there the liquid look is the tint and the
+   * bend alone.
    */
   :where(.wn-liquid) {
     --wn-glass-edge:

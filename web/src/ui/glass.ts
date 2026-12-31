@@ -30,7 +30,9 @@
  *
  * Liquid Glass (`.wn-liquid`, `LIQUID`) is the same tint and frost with a lit rim, a
  * sheen across the face and, in Chromium, an edge-only refraction (`LIQUID_FILTER`, the
- * SVG filter `#wn-liquid` in `index.html`). It is for the small floating chrome: the
+ * SVG filter `#wn-liquid` in `index.html`). The rim and the sheen are light mode's: dark
+ * carries no gleam at all (the owner's pick, 2026-12-31), so there the look is the tint
+ * and the bend. It is for the small floating chrome: the
  * dock pill, the compose circle, the filter chips, the reader pill, the desktop's
  * floating top bar and the status pill. Large panels (the phone's menu panel, sheets)
  * stay lean.
@@ -70,7 +72,7 @@ export type GlassRecipe = {
 };
 
 /** The light frost, on the glass itself (`--wn-glass-filter` in `index.css`). */
-export const GLASS_BLUR = "blur(6px) saturate(1.8)";
+export const GLASS_BLUR = "blur(2px) saturate(1.8)";
 
 /** The blur radius, in px, of a `backdrop-filter` value such as `GLASS_BLUR`. */
 export function blurRadius(filter: string): number {
@@ -128,8 +130,10 @@ export const LIQUID: Record<ThemeName, LiquidRecipe> = {
   // Dark ink on a pale tint: white over it only adds contrast, so the sheen can be bright.
   light: { sheen: 0.32, rimLight: 0.9, rimShade: 0.35, glow: 0.18 },
   // Light ink: any white over the words lifts the plate toward the ink, and the tints
-  // above are already the lowest that keep AA. So no sheen or glow: the rim and the bend.
-  dark: { sheen: 0, rimLight: 0.32, rimShade: 0.1, glow: 0 },
+  // above are already the lowest that keep AA. So no sheen or glow, and dark carries no
+  // rim either: the owner dialled every gleam layer to 0 (2026-12-31), leaving the tint
+  // and the bend. OLED keeps its faint rim; nobody has dialled it.
+  dark: { sheen: 0, rimLight: 0, rimShade: 0, glow: 0 },
   oled: { sheen: 0, rimLight: 0.26, rimShade: 0.08, glow: 0 },
 };
 
@@ -171,8 +175,12 @@ export function liquidMaxBend(): number {
  */
 export const COMPOSE_TINT = 0.86;
 
-/** The compose circle's sheen: faint, since its icon is white on the light accents. */
-export const COMPOSE_SHEEN = 0.08;
+/**
+ * The compose circle's sheen: faint, since its icon is white on the light accents. None in
+ * dark, where the owner dialled every gleam layer to 0 (2026-12-31) and the circle is the
+ * accent and its lift alone.
+ */
+export const COMPOSE_SHEEN: Record<ThemeName, number> = { light: 0.08, dark: 0, oled: 0.08 };
 
 /**
  * The accent's wash over the list's backdrop (`.wn-backdrop` in `index.css`): two soft
@@ -208,7 +216,7 @@ export function glassProperties(scheme: ThemeName, color: Record<string, string>
     "--wn-liquid-rim-shade": pct(liquid.rimShade),
     "--wn-liquid-glow": pct(liquid.glow),
     "--wn-liquid-accent": pct(COMPOSE_TINT),
-    "--wn-liquid-accent-sheen": pct(COMPOSE_SHEEN),
+    "--wn-liquid-accent-sheen": pct(COMPOSE_SHEEN[scheme]),
     "--wn-wash-near": pct(wash.near),
     "--wn-wash-far": pct(wash.far),
   };

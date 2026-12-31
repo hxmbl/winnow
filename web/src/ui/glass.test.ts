@@ -139,7 +139,7 @@ describe("one lean glass: the frost on the element itself (1.4)", () => {
   const strip = readFileSync(new URL("./components/FilterStrip.tsx", import.meta.url), "utf8");
 
   it("reads the blur radius out of a filter", () => {
-    expect(blurRadius(GLASS_BLUR)).toBe(6);
+    expect(blurRadius(GLASS_BLUR)).toBe(2);
     expect(blurRadius("saturate(2)")).toBe(0);
     expect(blurRadius("blur( 8.5px ) saturate(1.2)")).toBe(8.5);
   });
@@ -309,11 +309,18 @@ describe("Liquid Glass on the floating chrome (1.4)", () => {
       const props = glassProperties(scheme, PALETTES[scheme].color);
       expect(props["--wn-liquid-sheen"]).toBe(`${Math.round(LIQUID[scheme].sheen * 100)}%`);
       expect(props["--wn-liquid-rim-light"]).toMatch(/^\d+%$/);
-      // Light ink has no contrast to spare: in the dark modes the liquid look is the rim
-      // and the bend, with no white over the words.
+      // Light ink has no contrast to spare: no white over the words in the dark modes.
       if (scheme !== "light") expect(LIQUID[scheme].sheen + LIQUID[scheme].glow).toBe(0);
     });
   }
+
+  it("dark carries no gleam at all: the owner dialled every layer to 0", () => {
+    // The no-gleam dial (2026-12-31): dark is the tint and the refraction, nothing lit.
+    expect(LIQUID.dark).toEqual({ sheen: 0, rimLight: 0, rimShade: 0, glow: 0 });
+    // The compose circle is the one gleam outside `LIQUID`, and it is dialled to 0 too.
+    expect(COMPOSE_SHEEN.dark).toBe(0);
+    expect(glassProperties("dark", PALETTES.dark.color)["--wn-liquid-accent-sheen"]).toBe("0%");
+  });
 });
 
 describe("the worst backdrops", () => {
@@ -334,7 +341,7 @@ describe("the compose circle's liquid accent", () => {
         const n = Number.parseInt(color.accent.slice(1), 16);
         const tint = `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${COMPOSE_TINT})`;
         for (const under of ["#000000", "#FFFFFF"]) {
-          const fill = withSheen(composite(tint, under), COMPOSE_SHEEN);
+          const fill = withSheen(composite(tint, under), COMPOSE_SHEEN[scheme]);
           expect(contrastRatio(fill, color.onAccent), `${under}`).toBeGreaterThanOrEqual(3);
         }
       });
