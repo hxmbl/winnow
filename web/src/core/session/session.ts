@@ -201,12 +201,14 @@ export function localCache(
    * evicting least-recently-used bodies while keeping message metadata. When a
    * body is evicted, the message remains with `bodyLoaded: false` so it can be
    * reloaded from the offline store or refetched on demand.
+   *
+   * Uses the same 16 MiB budget and LRU policy as WinnowStore's BodyCache.
+   * Tracks on every body arrival (no wasEvicted guard), flushes after eviction.
    */
   const BODY_BUDGET_BYTES = 16 * 1024 * 1024; // 16 MiB, same as BodyCache default
   const BODY_BYTES_PER_CHAR = 2; // UTF-16
   const bodySizes = new Map<GmailId, number>();
   const bodyOrder: GmailId[] = []; // LRU order (oldest first)
-  const evictedBodies = new Set<GmailId>(); // Track evicted bodies so keepLoadedBody can skip them
 
   function bodySizeOf(email: Email): number {
     return ((email.body?.length ?? 0) + (email.bodyHtml?.length ?? 0)) * BODY_BYTES_PER_CHAR;
@@ -229,7 +231,6 @@ export function localCache(
       if (size !== undefined) {
         totalBytes -= size;
         bodySizes.delete(oldest);
-        evictedBodies.add(oldest);
         // Evict body from mirror but keep metadata
         const email = mirror?.get(oldest);
         if (email && isBodyLoaded(email)) {
@@ -245,33 +246,23 @@ export function localCache(
         }
       }
     }
+    // Flush so eviction is persisted to offline store
+    invalidateAll();
+    scheduleFlush();
   }
 
   function trackBody(email: Email): void {
     const gmailId = email.gmailId;
     const size = bodySizeOf(email);
-    const previous = bodySizes.get(gmailId);
-    if (previous !== undefined) {
-      // Already tracked, just promote
-      promoteBody(gmailId);
-      return;
-    }
-    // If it was previously evicted, remove from evicted set since we're restoring it
-    evictedBodies.delete(gmailId);
+    // Always track on body arrival - update size and promote (no wasEvicted guard)
     bodySizes.set(gmailId, size);
-    bodyOrder.push(gmailId);
-    evictBodies();
+    promoteBody(gmailId);
   }
 
   function untrackBody(gmailId: GmailId): void {
     bodySizes.delete(gmailId);
-    evictedBodies.delete(gmailId);
     const idx = bodyOrder.indexOf(gmailId);
     if (idx !== -1) bodyOrder.splice(idx, 1);
-  }
-
-  function wasEvicted(gmailId: GmailId): boolean {
-    return evictedBodies.has(gmailId);
   }
   /** The read that fills `mirror`, shared by every caller that arrives while it runs. */
   let loading: Promise<Map<GmailId, Email>> | null = null;
@@ -328,6 +319,8 @@ export function localCache(
         for (const email of mirror.values()) {
           if (isBodyLoaded(email)) trackBody(email);
         }
+        // Flush so rebuilt body tracking is persisted
+        scheduleFlush();
       }
       if (legacyPending) scheduleFlush();
       loading = null;
@@ -426,8 +419,8 @@ export function localCache(
         const existing = rows.get(email.gmailId);
         const merged = keepLoadedBody(email, existing);
         rows.set(email.gmailId, merged);
-        // Track body if loaded and not evicted
-        if (isBodyLoaded(merged) && !wasEvicted(email.gmailId)) {
+        // Always track on body arrival (no wasEvicted guard)
+        if (isBodyLoaded(merged)) {
           trackBody(merged);
         }
       }
@@ -473,7 +466,6 @@ export function localCache(
       // Rebuild body tracking from the new emails
       bodySizes.clear();
       bodyOrder.length = 0;
-      evictedBodies.clear();
       for (const email of emails) {
         if (isBodyLoaded(email)) trackBody(email);
       }
@@ -490,7 +482,6 @@ export function localCache(
       // Clear body tracking
       bodySizes.clear();
       bodyOrder.length = 0;
-      evictedBodies.clear();
       try {
         globalThis.localStorage?.removeItem(messagesKey);
       } catch {
