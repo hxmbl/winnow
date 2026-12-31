@@ -1698,7 +1698,12 @@ export class GmailSession {
         };
       },
       async toggleStar(id, starred) {
-        await client.setStarred(await gmailIdFor(id), starred);
+        const gmailId = await gmailIdFor(id);
+        await client.setStarred(gmailId, starred);
+        // Write the change through to the cache so a sync whose snapshot predates
+        // it cannot republish the old star (STRM-1091).
+        const cached = cacheLookup.getById ? await cacheLookup.getById(id) : (await cache.all()).find((email) => email.id === id);
+        if (cached) await cache.upsert([{ ...cached, starred }]);
       },
       async moveToMailbox(id, mailbox) {
         const gmailId = await gmailIdFor(id);
@@ -1741,9 +1746,18 @@ export class GmailSession {
               "unknown",
             );
         }
+        // Write the move through to the cache so a sync whose snapshot predates
+        // this change cannot republish the old mailbox (STRM-1091).
+        const cached = cacheLookup.getById ? await cacheLookup.getById(id) : (await cache.all()).find((email) => email.id === id);
+        if (cached) await cache.upsert([{ ...cached, mailbox }]);
       },
       async setRead(id, read) {
-        await client.markRead(await gmailIdFor(id), read);
+        const gmailId = await gmailIdFor(id);
+        await client.markRead(gmailId, read);
+        // Write the change through to the cache so a racing sync cannot put the
+        // old read state back (STRM-1091).
+        const cached = cacheLookup.getById ? await cacheLookup.getById(id) : (await cache.all()).find((email) => email.id === id);
+        if (cached) await cache.upsert([{ ...cached, unread: !read }]);
       },
       async setSnoozed(gmailId, snoozed, options) {
         // The label is looked up (or made) once per session; a failure is not kept, so the
