@@ -163,6 +163,72 @@ export type UndoEntry = {
 };
 
 /**
+ * A Set with a maximum size and LRU eviction, to prevent unbounded growth
+ * over a long session (STRM-1024).
+ */
+export class BoundedSet<T> {
+  private readonly maxSize: number;
+  private readonly set = new Set<T>();
+  private readonly order: T[] = [];
+
+  constructor(maxSize: number) {
+    this.maxSize = Math.max(1, maxSize);
+  }
+
+  private promote(value: T): void {
+    const idx = this.order.indexOf(value);
+    if (idx !== -1) {
+      this.order.splice(idx, 1);
+    }
+    this.order.push(value);
+    this.evict();
+  }
+
+  private evict(): void {
+    while (this.order.length > this.maxSize) {
+      const oldest = this.order.shift();
+      if (oldest !== undefined) this.set.delete(oldest);
+    }
+  }
+
+  get size(): number {
+    return this.set.size;
+  }
+
+  has(value: T): boolean {
+    return this.set.has(value);
+  }
+
+  add(value: T): this {
+    this.set.add(value);
+    this.promote(value);
+    return this;
+  }
+
+  delete(value: T): boolean {
+    const result = this.set.delete(value);
+    if (result) {
+      const idx = this.order.indexOf(value);
+      if (idx !== -1) this.order.splice(idx, 1);
+    }
+    return result;
+  }
+
+  clear(): void {
+    this.set.clear();
+    this.order.length = 0;
+  }
+
+  forEach(callbackfn: (value: T, value2: T, set: BoundedSet<T>) => void, thisArg?: unknown): void {
+    this.set.forEach((v) => callbackfn(v, v, this), thisArg);
+  }
+
+  *[Symbol.iterator](): IterableIterator<T> {
+    yield* this.set;
+  }
+}
+
+/**
  * The application store.
  *
  * Not a React store: it has no idea React exists, and `useSyncExternalStore` is the
@@ -227,8 +293,8 @@ export class WinnowStore {
    * mean `bodies.has(id) === false`, and only the second should hit the network —
    * otherwise plain-text mail is refetched on every render.
    */
-  /** @internal Body fetches settled without HTML. */
-  bodyChecked = new Set<number>();
+  /** @internal Body fetches settled without HTML. Bounded to prevent unbounded growth over a long session (STRM-1024). */
+  bodyChecked = new BoundedSet<number>(1000);
 
   /** In-flight body fetches, so opening the same message twice asks once. */
   /** @internal Coalesces duplicate body requests and lets offline storage await them. */
@@ -236,9 +302,9 @@ export class WinnowStore {
   /** Speculative tags for queued body work, so an open can promote its own request. */
   /** @internal */
   bodyTags = new Map<number, { tag: string; request: Promise<void> }>();
-  /** Bodies whose last fetch failed. Not an answer (opening again retries), but the reader stops saying "Loading". */
+  /** Bodies whose last fetch failed. Not an answer (opening again retries), but the reader stops saying "Loading". Bounded to prevent unbounded growth (STRM-1024). */
   /** @internal Body fetches that may be retried on the next open. */
-  bodyFailed = new Set<number>();
+  bodyFailed = new BoundedSet<number>(500);
 
   /** Body fetches, opened-message first. See `BODY_CONCURRENCY`. */
   /** @internal Body downloads share a priority queue with offline storage. */
@@ -2366,8 +2432,8 @@ export class WinnowStore {
     this.dropUndo();
     this.dropBodyWork();
     this.bodies = this.newBodyCache();
-    this.bodyChecked = new Set();
-    this.bodyFailed = new Set();
+    this.bodyChecked = new BoundedSet<number>(1000);
+    this.bodyFailed = new BoundedSet<number>(500);
     this.bodyInFlight = new Map();
     this.bodyTags = new Map();
     this.draftsGeneration += 1;
@@ -2515,8 +2581,8 @@ export class WinnowStore {
     // The resident bodies are the account's mail in memory. A sync would replace them on
     // the next sign-in, but until then they would sit in the heap of a signed-out app.
     this.bodies = this.newBodyCache();
-    this.bodyChecked = new Set();
-    this.bodyFailed = new Set();
+    this.bodyChecked = new BoundedSet<number>(1000);
+    this.bodyFailed = new BoundedSet<number>(500);
     this.bodyInFlight = new Map();
     this.bodyTags = new Map();
     this.draftsGeneration += 1;
