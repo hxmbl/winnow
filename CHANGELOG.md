@@ -14,6 +14,12 @@ adds. See `native/README.md`, "Cutting a release".
 
 ## [Unreleased]
 
+### Fixed
+
+- Opened emails no longer pile up in memory during long sessions.
+- Moving, starring and marking mail read now saves to the local cache.
+- Polished the glass theme.
+
 ### Changed
 
 - Updated dependencies: Vite 8.4.6, Tokio 1.55.0, keyring-core 1.1.1 (secure sign-in storage), tiny_http 0.12.2 (Google sign-in), notify-rust (desktop notifications) and lucide-react 1.96 (icons). No changes to how Winnow works.
