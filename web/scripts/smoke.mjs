@@ -3912,7 +3912,7 @@ try {
   });
   check(
     "in light frost: a modest blur over a translucent tint, with a shadow",
-    /blur\(6px\)/.test(pillGlass.filter) && /saturate\(1\.8\)/.test(pillGlass.filter) &&
+    /blur\(2px\)/.test(pillGlass.filter) && /saturate\(1\.8\)/.test(pillGlass.filter) &&
       /\/ 0\.[5-8]\d*\)|, 0\.[5-8]\d*\)/.test(pillGlass.background) && pillGlass.shadow !== "none",
     JSON.stringify(pillGlass),
   );
@@ -4002,7 +4002,7 @@ try {
   check(
     "each chip is its own frosted pill with a hairline and a shadow; no band behind the rail",
     chipRow.bands.length === 0 && (chipRow.dockBg === "rgba(0, 0, 0, 0)" || chipRow.dockBg === "transparent") &&
-      /blur\(6px\)/.test(chipRow.chipFilter) && chipRow.chipShadow !== "none" && chipRow.chipBorder === "1px" &&
+      /blur\(2px\)/.test(chipRow.chipFilter) && chipRow.chipShadow !== "none" && chipRow.chipBorder === "1px" &&
       chipRow.gap >= 8,
     JSON.stringify(chipRow),
   );
@@ -4261,7 +4261,7 @@ try {
   );
   check(
     "in the same light frost as the dock",
-    /blur\(6px\)/.test(phoneSide.filter) && /saturate\(1\.8\)/.test(phoneSide.filter) && !/, 1\)$/.test(phoneSide.background),
+    /blur\(2px\)/.test(phoneSide.filter) && /saturate\(1\.8\)/.test(phoneSide.filter) && !/, 1\)$/.test(phoneSide.background),
     JSON.stringify({ filter: phoneSide.filter, background: phoneSide.background }),
   );
   check(
@@ -7385,7 +7385,7 @@ try {
           "past a screen it shows: a frosted pill named Back to top, labelled Top, centred above the chips, clear of the dock and compose",
           past.shown && past.visibility === "visible" && past.takesTap && past.name === "Back to top" && past.label === "Top" &&
             Math.abs(past.centre - past.width / 2) <= 2 && past.aboveChips && !past.overlapsChrome &&
-            /blur\(6px\)/.test(past.filter) && /saturate\(1\.8\)/.test(past.filter),
+            /blur\(2px\)/.test(past.filter) && /saturate\(1\.8\)/.test(past.filter),
           JSON.stringify(past),
         );
       } else {
@@ -7488,7 +7488,7 @@ try {
             barRadius: parseFloat(getComputedStyle(bar).borderTopLeftRadius),
             barHeight: barRect.height,
             inset: { left: Math.round(barRect.left - pane.left), right: Math.round(pane.right - barRect.right), top: Math.round(barRect.top - pane.top) },
-            chipsGlass: chips.length > 0 && chips.every((chip) => chip.classList.contains("wn-chip-glass") && /blur\(6px\)/.test(filterOf(chip))),
+            chipsGlass: chips.length > 0 && chips.every((chip) => chip.classList.contains("wn-chip-glass") && /blur\(2px\)/.test(filterOf(chip))),
             chromeBottom: Math.round(chrome.getBoundingClientRect().bottom),
             scrollTop: Math.round(scroller.scrollTop),
             padTop: parseFloat(getComputedStyle(scroller).paddingTop),
@@ -7506,7 +7506,7 @@ try {
       check(
         `${mode}: the desktop header floats: no band behind it, the bar a rounded glass pill inset from the pane, every chip its own glass pill`,
         rest.theme === mode && rest.bands.every((bg) => bg === "rgba(0, 0, 0, 0)") && rest.railMask === "none" &&
-          /blur\(6px\)/.test(rest.barFilter) && /saturate\(1\.8\)/.test(rest.barFilter) &&
+          /blur\(2px\)/.test(rest.barFilter) && /saturate\(1\.8\)/.test(rest.barFilter) &&
           rest.barRadius >= rest.barHeight / 2 - 1 && rest.inset.left >= 8 && rest.inset.right >= 8 && rest.inset.top >= 8 && rest.chipsGlass,
         JSON.stringify(rest),
       );
@@ -7623,7 +7623,7 @@ try {
       const selFilter = await bar.evaluate((el) => ((b) => b.backdropFilter || b.webkitBackdropFilter)(getComputedStyle(el, el.classList.contains("wn-glass-behind") ? "::before" : null))).catch(() => "");
       check(
         "a selection's bar floats in the chips' place, in the same glass, and the header keeps its height",
-        Boolean(selBox) && /blur\(6px\)/.test(selFilter) && Math.abs((await geometry()).chromeBottom - before) <= 1,
+        Boolean(selBox) && /blur\(2px\)/.test(selFilter) && Math.abs((await geometry()).chromeBottom - before) <= 1,
         JSON.stringify({ selBox, selFilter, before }),
       );
       await d.keyboard.press("Escape");
@@ -8759,7 +8759,7 @@ try {
       check(
         `${kind}: every glass pill carries its light frost on itself (the liquid ones refracting in Chromium, their sheen under the content), and nothing above cuts it off from the list`,
         audit.count >= 3 && audit.roots.length === 0 &&
-          audit.layer.every((l) => /blur\(6px\)/.test(l.filter) && l.refracts === l.liquid && (!l.liquid || l.sheen === "-1")) &&
+          audit.layer.every((l) => /blur\(2px\)/.test(l.filter) && l.refracts === l.liquid && (!l.liquid || l.sheen === "-1")) &&
           audit.layer.some((l) => l.liquid) &&
           audit.rails.every((pad) => pad >= 20),
         JSON.stringify({ count: audit.count, roots: audit.roots.slice(0, 4), layer: audit.layer.slice(0, 2), rails: audit.rails }),
@@ -8838,10 +8838,11 @@ try {
         await g.evaluate(() => (document.querySelector("[data-row-count]").scrollTop = 600));
         await g.waitForTimeout(300);
         if (isEndsAndGap) {
-          // The phone rail's haze: softened, yet not the band of frost it used to be.
+          // The phone rail's haze: at the 2px frost it barely softens the text, but it must
+          // not read as a frosted band (the old problem).
           check(
-            `${kind}: row text across ${region.name} is softened by the haze, not frosted into a band (detail ${r.frosted} hazed vs ${r.plain} bare)`,
-            r.plain > 0.5 && r.ratio < 0.9 && r.ratio > 0.3,
+            `${kind}: row text across ${region.name} is barely softened by the haze, not frosted into a band (detail ${r.frosted} hazed vs ${r.plain} bare)`,
+            r.plain > 0.5 && r.ratio < 0.985 && r.ratio > 0.3,
             JSON.stringify(r),
           );
           continue;
