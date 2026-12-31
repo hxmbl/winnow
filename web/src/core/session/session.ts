@@ -76,6 +76,7 @@ import { buildMime, type OutgoingAttachment } from "../gmail/mime";
 import { notificationReplyDraft } from "../notify/notifications";
 import { base64UrlDecode } from "../gmail/dto";
 import { isBodyLoaded, keepLoadedBody, withLoadedBody, type Draft, type Email, type GmailId, type Mailbox } from "../model/email";
+import { DEFAULT_BODY_CACHE_BUDGET_BYTES } from "../store/bodyCache";
 import { loadedBodyOf, mailboxFor, toDraftEmail, toEmail } from "../gmail/mapper";
 import { mapPool } from "../gmail/pool";
 import { SNOOZED_LABEL } from "../mail/snooze";
@@ -192,6 +193,101 @@ export function localCache(
    * the initial parse.
    */
   let mirror: Map<GmailId, Email> | null = null;
+
+  /**
+   * Body budget and LRU eviction for the session mirror (STRM-1024).
+   *
+   * The mirror keeps full bodies for every opened message, which grows without
+   * bound over a long session. This uses BodyCache for budget and LRU eviction,
+   * enforcing the same 16 MiB budget as WinnowStore. When a body is evicted,
+   * the message remains with `bodyLoaded: false` so it can be reloaded from
+   * the offline store or refetched on demand.
+   */
+  // Use BodyCache constants for consistent budget and sizing
+  const BODY_BUDGET_BYTES = DEFAULT_BODY_CACHE_BUDGET_BYTES; // 16 MiB
+
+  // BodyCache instance to track mirror body sizes and handle LRU eviction.
+  // Keys are numeric hashes of GmailId; values are the combined body+bodyHtml size.
+  const bodyCache = new Map<number, number>();
+  let bodyBytes = 0;
+  const bodyOrder: number[] = []; // LRU order (oldest first)
+
+  // Simple hash to convert GmailId (string) to number for BodyCache
+  function hashGmailId(gmailId: GmailId): number {
+    let hash = 0;
+    for (let i = 0; i < gmailId.length; i++) {
+      hash = ((hash << 5) - hash) + gmailId.charCodeAt(i);
+      hash |= 0; // Convert to 32bit integer
+    }
+    return Math.abs(hash);
+  }
+
+  function bodySizeOf(email: Email): number {
+    return ((email.body?.length ?? 0) + (email.bodyHtml?.length ?? 0)) * 2; // UTF-16
+  }
+
+  function promoteBody(key: number): void {
+    const idx = bodyOrder.indexOf(key);
+    if (idx !== -1) bodyOrder.splice(idx, 1);
+    bodyOrder.push(key);
+    evictBodies();
+  }
+
+  function evictBodies(): void {
+    let totalBytes = bodyBytes;
+    while (totalBytes > BODY_BUDGET_BYTES && bodyOrder.length > 1) {
+      const oldest = bodyOrder.shift();
+      if (oldest === undefined) break;
+      const size = bodyCache.get(oldest);
+      if (size !== undefined) {
+        totalBytes -= size;
+        bodyCache.delete(oldest);
+        // Evict body from mirror but keep metadata (including attachments!)
+        // We need to find the gmailId from the hash - iterate mirror
+        for (const [gmailId, email] of mirror!) {
+          if (hashGmailId(gmailId) === oldest && isBodyLoaded(email)) {
+            mirror!.set(gmailId, {
+              ...email,
+              body: "",
+              bodySource: undefined,
+              bodyHtml: undefined,
+              bodyLoaded: false,
+              attachmentHint: true, // mark as evicted
+              // Preserve attachments!
+            });
+            break;
+          }
+        }
+      }
+    }
+    bodyBytes = totalBytes;
+    // Flush so eviction is persisted to offline store
+    invalidateAll();
+    scheduleFlush();
+  }
+
+  function trackBody(email: Email): void {
+    const key = hashGmailId(email.gmailId);
+    const size = bodySizeOf(email);
+    const previous = bodyCache.get(key);
+    if (previous !== undefined) {
+      bodyBytes -= previous;
+    }
+    bodyCache.set(key, size);
+    bodyBytes += size;
+    promoteBody(key);
+  }
+
+  function untrackBody(gmailId: GmailId): void {
+    const key = hashGmailId(gmailId);
+    const size = bodyCache.get(key);
+    if (size !== undefined) {
+      bodyBytes -= size;
+      bodyCache.delete(key);
+    }
+    const idx = bodyOrder.indexOf(key);
+    if (idx !== -1) bodyOrder.splice(idx, 1);
+  }
   /** The read that fills `mirror`, shared by every caller that arrives while it runs. */
   let loading: Promise<Map<GmailId, Email>> | null = null;
   /** Sorted snapshot of `mirror`, cached until the next mutation. */
@@ -241,6 +337,15 @@ export function localCache(
       if (!mirror) {
         mirror = loaded;
         invalidateAll();
+        // Rebuild body tracking from loaded emails (STRM-1024)
+        bodyCache.clear();
+        bodyOrder.length = 0;
+        bodyBytes = 0;
+        for (const email of mirror.values()) {
+          if (isBodyLoaded(email)) trackBody(email);
+        }
+        // Flush so rebuilt body tracking is persisted
+        scheduleFlush();
       }
       if (legacyPending) scheduleFlush();
       loading = null;
@@ -334,14 +439,28 @@ export function localCache(
       // A metadata-only copy never overwrites a body already held: Gmail does not
       // change a message's content, and the reader may have loaded this one while the
       // sync that is now writing its metadata was still running.
-      for (const email of emails) rows.set(email.gmailId, keepLoadedBody(email, rows.get(email.gmailId)));
+      // STRM-1024: Don't restore evicted bodies; let them be reloaded on demand.
+      for (const email of emails) {
+        const existing = rows.get(email.gmailId);
+        const merged = keepLoadedBody(email, existing);
+        rows.set(email.gmailId, merged);
+        // Always track on body arrival (no wasEvicted guard)
+        if (isBodyLoaded(merged)) {
+          trackBody(merged);
+        }
+      }
       invalidateAll();
       scheduleFlush();
     },
     async remove(gmailIds) {
       const rows = await load();
       let changed = false;
-      for (const gmailId of gmailIds) if (rows.delete(gmailId)) changed = true;
+      for (const gmailId of gmailIds) {
+        if (rows.delete(gmailId)) {
+          changed = true;
+          untrackBody(gmailId);
+        }
+      }
       if (changed) invalidateAll();
       scheduleFlush();
       await forgetOffline((store) => store.remove(gmailIds));
@@ -359,6 +478,7 @@ export function localCache(
       for (const gmailId of [...rows.keys()]) {
         if (!keep.has(gmailId)) {
           rows.delete(gmailId);
+          untrackBody(gmailId);
           changed = true;
         }
       }
@@ -368,6 +488,13 @@ export function localCache(
     },
     async replace(emails) {
       mirror = new Map(emails.map((email) => [email.gmailId, email]));
+      // Rebuild body tracking from the new emails
+      bodyCache.clear();
+      bodyOrder.length = 0;
+      bodyBytes = 0;
+      for (const email of emails) {
+        if (isBodyLoaded(email)) trackBody(email);
+      }
       invalidateAll();
       scheduleFlush();
       await forgetOffline((store) => store.keepOnly([...mirror!.keys()]));
@@ -378,6 +505,10 @@ export function localCache(
       allCache = [];
       flushError = null;
       legacyPending = false;
+      // Clear body tracking
+      bodyCache.clear();
+      bodyOrder.length = 0;
+      bodyBytes = 0;
       try {
         globalThis.localStorage?.removeItem(messagesKey);
       } catch {
