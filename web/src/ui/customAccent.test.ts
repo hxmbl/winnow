@@ -102,7 +102,7 @@ function failure(picked: string, mode: ThemeName): string | null {
   const n = Number.parseInt(accent.slice(1), 16);
   const rgb = `${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}`;
   for (const under of ["#000000", "#FFFFFF"]) {
-    const circle = composite(`rgba(255, 255, 255, ${COMPOSE_SHEEN})`, composite(`rgba(${rgb}, ${COMPOSE_TINT})`, under));
+    const circle = composite(`rgba(255, 255, 255, ${COMPOSE_SHEEN[mode]})`, composite(`rgba(${rgb}, ${COMPOSE_TINT})`, under));
     if (contrastRatio(circle, onAccent) < 3) return `${tag}: compose icon over ${under}`;
   }
   // The wash at the mode's cap.

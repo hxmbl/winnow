@@ -530,7 +530,7 @@ export function customAccentContext(): CustomAccentContext<ThemeName> {
       rowInks: ["ink", "inkBody", "inkMuted", "inkSubtle"].map((token) => color[token]),
       onAccent: scheme === "light" ? ["#FFFFFF", color.ink] : ["#FFFFFF", ACCENTS.space[scheme].onAccent],
       composeTint: COMPOSE_TINT,
-      composeSheen: COMPOSE_SHEEN,
+      composeSheen: COMPOSE_SHEEN[scheme],
       luminance:
         scheme === "light"
           ? { min: Math.min(...accents), max: 1 }
