@@ -3,7 +3,6 @@ import { debugLog } from "../../debug/debugLog";
 import type { Email } from "../../model/email";
 import { partitionBodies } from "../helpers/bodies";
 import type { WinnowStore } from "../store";
-import { BoundedSet } from "../store";
 
 const PROGRESS_NOTIFY_MS = 500;
 
@@ -82,10 +81,9 @@ const PROGRESS_NOTIFY_MS = 500;
       // loaded *during* the sync are in the cache, so they are in `result.emails` too.
       // The settled set goes first: filling a smaller byte budget evicts bodies, and the
       // eviction callback has to be able to take those ids back out of it.
-      store.bodyChecked = new BoundedSet<number>(1000);
-      for (const id of checked) store.bodyChecked.add(id);
+      store.bodyChecked = checked;
       store.replaceBodies(bodies);
-      store.bodyFailed = new BoundedSet<number>(500);
+      store.bodyFailed = new Set();
 
       store.set({
         status: "ready",
