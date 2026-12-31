@@ -14,6 +14,8 @@ adds. See `native/README.md`, "Cutting a release".
 
 ## [Unreleased]
 
+## [1.12.2] - 2026-12-31
+
 ### Fixed
 
 - Opened emails no longer pile up in memory during long sessions.
@@ -619,7 +621,8 @@ The first release of Winnow rebuilt as a React and Tauri desktop app, with the w
 - Multi-select, a sender menu and a Gmail-style context menu.
 - A phone layout, a floating sidebar over a soft blur, and light, dark and OLED themes with several accents.
 
-[Unreleased]: https://github.com/hxmbl/winnow/compare/v1.12.1...HEAD
+[Unreleased]: https://github.com/hxmbl/winnow/compare/v1.12.2...HEAD
+[1.12.2]: https://github.com/hxmbl/winnow/compare/v1.12.1...v1.12.2
 [1.12.1]: https://github.com/hxmbl/winnow/compare/v1.12.0...v1.12.1
 [1.12.0]: https://github.com/hxmbl/winnow/compare/v1.11.0...v1.12.0
 [1.11.0]: https://github.com/hxmbl/winnow/compare/v1.10.2...v1.11.0
